@@ -806,6 +806,7 @@ async function showDetailDaftar(id) {
 
 // Terbitkan tagihan pendaftaran ke Bendahara begitu murid resmi masuk kelas
 async function terbitkanTagihanPendaftaran(siswaId, kelasId) {
+  try { await db.from('tagihan_diabaikan').delete().eq('siswa_id', siswaId); } catch (e) {}  // diterbitkan manual = batalkan penanda "jangan buat"
   try {
     var k = (await db.from('kelas').select('id,jilid,nama_level,program_id').eq('id', kelasId).single()).data;
     if (!k) return '';
