@@ -1332,14 +1332,14 @@ async function generateSlipGaji() {
   if (activeProgramId) qGuru = qGuru.eq('program_id', activeProgramId);
   const { data: guruList } = await qGuru;
 
-  let generated = 0;
+  let generated = 0, dilewati = 0; const gagal = [];
   for (const guru of (guruList || [])) {
     // Cek sudah ada slip untuk bulan ini
     const { data: existing } = await db.from('penggajian')
       .select('id, status, total_gaji').eq('guru_id', guru.id).eq('bulan', bulan).maybeSingle();
 
     // Skip jika sudah disetujui leader atau sudah tercairkan
-    if (existing && ['disetujui_leader','tercairkan','dibayar'].includes(existing.status)) continue;
+    if (existing && ['disetujui_bendahara','disetujui_leader','tercairkan','dibayar'].includes(existing.status)) continue;
 
     // Hitung jumlah kelas
     const { count: jmlKelas } = await db.from('kelas')
@@ -1368,16 +1368,21 @@ async function generateSlipGaji() {
       total_gaji: totalGaji, status: 'pending'
     };
 
+    // Jangan buat slip kosong (guru tanpa kelas bergaji & tanpa setoran)
+    if (!existing && totalGaji === 0 && !(jmlKelas > 0) && totalIuran === 0) { dilewati++; continue; }
+
+    let errSlip = null;
     if (existing) {
-      // Update slip yang sudah ada (masih pending/diverifikasi)
-      await db.from('penggajian').update(payload).eq('id', existing.id);
+      // Update slip yang masih pending
+      ({ error: errSlip } = await db.from('penggajian').update(payload).eq('id', existing.id).eq('status','pending'));
     } else {
-      await db.from('penggajian').insert(payload);
+      ({ error: errSlip } = await db.from('penggajian').insert(payload));
     }
+    if (errSlip) { gagal.push((guru.nama_lengkap||guru.kode_guru) + ': ' + errSlip.message); continue; }
     generated++;
   }
 
-  alert(`✅ ${generated} slip gaji berhasil di-generate!`);
+  alert(`✅ ${generated} slip gaji di-generate.` + (dilewati ? `\n${dilewati} guru dilewati (tidak ada kelas bergaji/setoran).` : '') + (gagal.length ? `\n\n❌ GAGAL:\n` + gagal.join('\n') : ''));
   await loadPenggajian();
   await loadDashboard();
 }
@@ -1425,11 +1430,13 @@ async function approveSlip() {
 }
 
 async function approveSlipById(id) {
-  await db.from('penggajian').update({
+  const { data: upd, error } = await db.from('penggajian').update({
     status: 'disetujui_bendahara',
     disetujui_bendahara: currentUserId,
     waktu_setujui_bendahara: new Date().toISOString()
-  }).eq('id', id);
+  }).eq('id', id).eq('status','pending').select('id');
+  if (error) { alert('❌ Gagal menyetujui: ' + error.message); return; }
+  if (!upd?.length) { alert('Slip ini sudah diproses sebelumnya.'); await loadPenggajian(); return; }
   alert('✅ Slip gaji disetujui! Menunggu konfirmasi Leader.');
   await loadPenggajian();
   await loadDashboard();
@@ -1446,6 +1453,8 @@ async function simpanTransaksi() {
   const keterangan = document.getElementById('trxKeterangan').value;
 
   if (!kategori || !jumlah || !tanggal) { alert('Lengkapi semua field!'); return; }
+  if (jumlah < 0 || !Number.isInteger(jumlah)) { alert('Jumlah harus bilangan bulat Rupiah tanpa koma/titik desimal.\nContoh: 293605 (bukan 293.605).'); return; }
+  if (jumlah < 1000 && !confirm('Jumlah hanya Rp ' + jumlah + '. Yakin? (Ketik tanpa titik, mis. 293605)')) return;
 
   const { error } = await db.from('transaksi').insert({
     jenis, kategori, jumlah, tanggal,

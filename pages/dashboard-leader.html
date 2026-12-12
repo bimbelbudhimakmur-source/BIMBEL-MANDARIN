@@ -1585,9 +1585,11 @@ async function loadPenggajianLeader() {
 async function approveGaji(btnOrId) {
   var id = (btnOrId && btnOrId.dataset) ? btnOrId.dataset.id : btnOrId;
   if (!confirm('Setujui gaji ini?')) return;
-  await db.from('penggajian').update({ status:'disetujui_leader', disetujui_leader:currentUserId, waktu_setujui_leader:new Date().toISOString() }).eq('id', id);
+  const { data: upd, error: eA } = await db.from('penggajian').update({ status:'disetujui_leader', disetujui_leader:currentUserId, waktu_setujui_leader:new Date().toISOString() }).eq('id', id).eq('status','disetujui_bendahara').select('id');
+  if (eA) { alert('❌ Gagal menyetujui: ' + eA.message); return; }
+  if (!upd?.length) { alert('Gaji ini sudah diproses / belum disetujui Bendahara.'); await loadPenggajianLeader(); return; }
   const { data: p } = await db.from('penggajian').select('guru_id, bulan').eq('id', id).single();
-  if (p) await db.from('setoran_spp').update({ status:'disetujui_leader' }).eq('guru_id', p.guru_id).eq('bulan', p.bulan).eq('status','diverifikasi');
+  if (p) { const { error: eS } = await db.from('setoran_spp').update({ status:'disetujui_leader' }).eq('guru_id', p.guru_id).eq('bulan', p.bulan).eq('status','diverifikasi'); if (eS) alert('⚠️ Gaji disetujui, tapi status setoran gagal diperbarui: ' + eS.message); }
   alert('✅ Gaji disetujui!'); await loadPenggajianLeader(); await loadDashboard();
 }
 
@@ -1602,11 +1604,15 @@ async function cairkanGaji(btnOrId, _n, _g) {
   var namaGuru = (btnOrId && btnOrId.dataset) ? btnOrId.dataset.nama : _n;
   var totalGaji = (btnOrId && btnOrId.dataset) ? Number(btnOrId.dataset.gaji) : _g;
   if (!confirm("Cairkan gaji " + namaGuru + " sebesar Rp " + Number(totalGaji).toLocaleString('id-ID') + "?")) return;
-  await db.from('penggajian').update({ status:'dibayar' }).eq('id', id);
+  // Kunci: hanya sukses kalau statusnya masih 'disetujui_leader' (cegah klik ganda -> transaksi ganda)
+  const { data: upd, error: eC } = await db.from('penggajian').update({ status:'dibayar' }).eq('id', id).eq('status','disetujui_leader').select('id');
+  if (eC) { alert('❌ Gagal mencairkan: ' + eC.message); return; }
+  if (!upd?.length) { alert('Gaji ini sudah dicairkan sebelumnya.'); await loadPenggajianLeader(); return; }
   const { data: p } = await db.from('penggajian').select('guru_id, bulan, guru:guru_id(program_id)').eq('id', id).single();
   if (p) {
     await db.from('setoran_spp').update({ status:'tercairkan' }).eq('guru_id', p.guru_id).eq('bulan', p.bulan).eq('status','disetujui_leader');
-    await db.from('transaksi').insert({ jenis:'keluar', kategori:'Gaji Guru', jumlah:totalGaji, tanggal:tglAkhirBulan(p.bulan), keterangan:`Gaji ${namaGuru} bulan ${p.bulan} (dicairkan ${new Date(Date.now()+7*3600*1000).toISOString().split('T')[0]})`, dibuat_oleh:currentUserId, status:'approved', auto_generated:true, program_id: p.guru?.program_id || null });
+    const { error: eT } = await db.from('transaksi').insert({ jenis:'keluar', kategori:'Gaji Guru', jumlah:totalGaji, tanggal:tglAkhirBulan(p.bulan), keterangan:`Gaji ${namaGuru} bulan ${p.bulan} (dicairkan ${new Date(Date.now()+7*3600*1000).toISOString().split('T')[0]})`, dibuat_oleh:currentUserId, status:'approved', auto_generated:true, program_id: p.guru?.program_id || null });
+    if (eT) alert('⚠️ Gaji ditandai dibayar, tapi pencatatan pengeluaran GAGAL: ' + eT.message + '\nCatat manual di Transaksi: Gaji Guru ' + namaGuru + ' bulan ' + p.bulan + ' Rp ' + totalGaji);
   }
   alert(`✅ Gaji ${namaGuru} berhasil dicairkan!`); await loadPenggajianLeader(); await loadDashboard();
 }
