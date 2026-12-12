@@ -709,7 +709,19 @@ async function syncTagihanPendaftaranBaru() {
       if (tg.error) throw new Error(tg.error.message);
       (tg.data || []).forEach(x => { sudah[x.siswa_id] = true; });
     }
-    const baru = kand.filter(s => !sudah[s.id]);
+    let baru = kand.filter(s => !sudah[s.id]);
+    if (!baru.length) return;
+    // lewati murid yang tagihannya sengaja dihapus bendahara (tabel tagihan_diabaikan; kalau belum ada tabelnya, diabaikan)
+    try {
+      const abaikan = {};
+      const idsBaru = baru.map(s => s.id);
+      for (let i = 0; i < idsBaru.length; i += 100) {
+        const ab = await db.from('tagihan_diabaikan').select('siswa_id').in('siswa_id', idsBaru.slice(i, i + 100));
+        if (ab.error) throw ab.error;
+        (ab.data || []).forEach(x => { abaikan[x.siswa_id] = true; });
+      }
+      baru = baru.filter(s => !abaikan[s.id]);
+    } catch (e) { console.warn('tagihan_diabaikan belum tersedia:', e && e.message); }
     if (!baru.length) return;
     const tarif = await Tagihan.muatTarif();
     let ok = 0;
@@ -947,6 +959,11 @@ async function hapusTagihan(id) {
   if (!confirm(`Hapus tagihan ${t.siswa.nama_lengkap} (${rpT(t.total)})?\nBerguna untuk data testing atau murid yang batal daftar.`)) return;
   const r = await db.from('tagihan').delete().eq('id', id).eq('status', 'belum');
   if (r.error) { alert('Gagal: ' + r.error.message); return; }
+  if (t.jenis === 'pendaftaran') {
+    // tandai agar sinkron otomatis TIDAK menerbitkannya lagi
+    const m = await db.from('tagihan_diabaikan').upsert({ siswa_id: t.siswa_id, alasan: 'dihapus bendahara', dibuat_oleh: currentUserId }, { onConflict: 'siswa_id' });
+    if (m.error) alert('⚠️ Tagihan terhapus, tapi penanda "jangan buat lagi" gagal disimpan: ' + m.error.message + '\nTagihan bisa muncul lagi otomatis. (Sudah menjalankan tagihan_diabaikan.sql?)');
+  }
   await loadTagihan();
 }
 
