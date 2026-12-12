@@ -79,7 +79,7 @@ window._popupDilihat = {};
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const JENIS = {
   ceyuan:['测验','Tes'], lianxi:['练习','Latihan'], lianxi_tk:['练习','Latihan'], pinyin:['拼音','Pinyin'],
-  tingshuo:['听说','Menyimak & Berbicara'], tingxie:['听写','Dikte'], dikte:['听写','Dikte'], dakao:['大考','Ujian'],
+  tingshuo:['听说读写','Menyimak, Bicara, Baca, Tulis'], zaoju:['造句','Membuat Kalimat'], yanjiang:['演讲','Pidato'], tingxie:['听写','Dikte'], dikte:['听写','Dikte'], dakao:['大考','Ujian'],
   bishun:['笔顺','Urutan Goresan'], fanyi:['翻译','Terjemahan'], shubihua:['数笔画','Hitung Goresan']
 };
 const labelJenis = k => { const j = JENIS[String(k||'').toLowerCase()]; return j ? `<b style="font-size:16px">${j[0]}</b> <span style="color:var(--mut)">${j[1]}</span>` : esc(k); };
@@ -141,7 +141,7 @@ async function muatDetail() {
      <div><span>Guru</span><br>${esc(d.guru || '-')}</div>
      <div><span>Tanggal join</span><br>${d.tanggal_join ? new Date(d.tanggal_join + 'T00:00:00').toLocaleDateString('id-ID', {day:'numeric',month:'long',year:'numeric'}) : '-'}</div>`;
 
-  const kls = { 'Kemungkinan Tidak Naik':'k-tidak', 'Hati-Hati':'k-hati', 'Aman':'k-aman', 'Sangat Aman':'k-sangat' }[d.status] || 'k-none';
+  const kls = { 'Perlu Bimbingan':'k-tidak', 'Cukup':'k-hati', 'Baik':'k-aman', 'Sangat Baik':'k-sangat' }[d.status] || 'k-none';
   const persen = d.total_pertemuan ? Math.round(d.hadir / d.total_pertemuan * 100) : null;
   const nilaiRows = (d.nilai || []).map(n => `<tr><td>${labelJenis(n.jenis)}</td><td class="n">${n.jumlah}</td><td class="n"><b>${n.rata}</b></td></tr>`).join('');
 
@@ -177,10 +177,10 @@ async function muatDetail() {
   isi.innerHTML = `
     <div class="card"><b>🗓️ Jadwal Mendatang</b>${jadwalHtml}</div>
     <div class="card" style="text-align:center">
-      <div class="hint" style="margin:0 0 6px">Perkiraan kenaikan kelas · Semester ${d.semester} ${d.tahun}</div>
-      <span class="badge ${kls}">${esc(d.status || 'Belum ada nilai')}</span>
-      ${d.rata_rata != null ? `<div class="big" style="margin-top:10px">${d.rata_rata}</div><div class="hint">Rata-rata nilai dari ${d.jumlah_nilai} penilaian</div>` : ''}
-      <div class="hint" style="margin-top:10px">Ini hanya perkiraan berdasarkan rata-rata nilai. Keputusan akhir ada pada pihak bimbel.</div>
+      <div class="hint" style="margin:0 0 6px">Nilai akhir (sama dengan raport) · Semester ${d.semester} ${d.tahun}</div>
+      <span class="badge ${kls}">${d.predikat ? 'Predikat ' + esc(d.predikat) + ' · ' + esc(d.status) : 'Belum ada nilai'}</span>
+      ${d.rata_rata != null ? `<div class="big" style="margin-top:10px">${d.rata_rata}</div><div class="hint">Nilai akhir berbobot dari ${d.jumlah_nilai} penilaian${d.lengkap ? '' : ' · <b>sementara</b>, belum semua komponen terisi'}</div>` : ''}
+      <div class="hint" style="margin-top:10px">Nilai ini dihitung dengan rumus yang sama seperti raport. Keputusan naik kelas ada pada pihak bimbel.</div>
     </div>
     <div class="card">
       <b>Nilai</b>
