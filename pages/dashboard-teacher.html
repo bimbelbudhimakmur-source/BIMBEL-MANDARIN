@@ -1064,20 +1064,19 @@ async function loadStats() {
   }
   const totalMurid = muridAktif + muridNonaktif;
 
-  const bulanIni = new Date().toISOString().slice(0, 7);
+  // Bulan berjalan menurut WIB (bukan UTC)
+  const bulanIni = new Date(Date.now() + 7*3600*1000).toISOString().slice(0, 7);
+  // Belum lunas = murid aktif di kelas - murid yang iurannya lunas (sama dengan pengecekan di tab Pelunasan),
+  // jadi murid yang belum punya baris iuran ikut terhitung.
   let belumLunas = 0;
   for (const kid of kelasIds) {
-    const { data: enr } = await db.from('enrollment')
-      .select('siswa_id').eq('kelas_id', kid).eq('is_active', true);
-    const siswaIds = (enr || []).map(e => e.siswa_id);
-    if (siswaIds.length) {
-      const { count } = await db.from('iuran')
-        .select('*', { count: 'exact', head: true })
-        .in('siswa_id', siswaIds)
-        .eq('bulan_tagihan', bulanIni)
-        .neq('status', 'lunas');
-      belumLunas += count || 0;
-    }
+    const kls = kelasSaya.find(k => k.id === kid);
+    const aktifIds = (kls?.enrollment || []).filter(e => e.is_active && e.siswa?.status).map(e => e.siswa.id);
+    if (!aktifIds.length) continue;
+    const { data: iu } = await db.from('iuran')
+      .select('siswa_id,status').eq('kelas_id', kid).eq('bulan_tagihan', bulanIni).in('siswa_id', aktifIds);
+    const lunasSet = new Set((iu || []).filter(i => i.status === 'lunas').map(i => i.siswa_id));
+    belumLunas += aktifIds.length - lunasSet.size;
   }
 
   const { data: gajiData } = await db.from('penggajian')
