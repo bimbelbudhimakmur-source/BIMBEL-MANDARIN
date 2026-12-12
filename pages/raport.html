@@ -330,6 +330,9 @@ async function generate(){
 
   // ====== KHUSUS TK: nilai akhir pakai 听说读写 35% + 练习 10% + 测验 15% + 大考 35% + kehadiran 5% ======
   const isTKKelas=(kelas.jilid===0||kelas.jilid==='0');
+  // Jilid 1 & 2: 造句 dikecualikan, bobotnya dialihkan ke 测验 (20%) dan 拼音 (20%)
+  const isJilid1=[1,2].includes(Number(kelas.jilid)) && kelas.jilid!==null && kelas.jilid!=='';
+  const wCe=isJilid1?0.20:0.15, wPin=isJilid1?0.20:0.15, wZao=isJilid1?0:0.10;
   const tkTS=(list)=>{
     const bucketMap={ting:'ting',shuo:'shuo',du:'du',xie:'xie',xiehanzi:'xie',bishun:'xie',shubihua:'xie'};
     const g={};
@@ -369,9 +372,9 @@ async function generate(){
     const vTingxieR=isTKKelas?null:getNilaiR('tingxie'), vLianxiR=getNilaiR(isTKKelas?'lianxi_tk':'lianxi'), vCeyuanR=getNilaiR('ceyuan'), vPinyinR=getNilaiR('pinyin'), vZaojuR=getNilaiR('zaoju');
     const na_tingxieR=vTingxieR!=null?vTingxieR*0.10:null;
     const na_lianxiR =vLianxiR!=null ?vLianxiR*0.10 :null;
-    const na_ceyuanR =vCeyuanR!=null ?vCeyuanR*0.15 :null;
-    const na_pinyinR =vPinyinR!=null ?vPinyinR*0.15 :null;
-    const na_zaojuR  =vZaojuR!=null  ?vZaojuR*0.10  :null;
+    const na_ceyuanR =vCeyuanR!=null ?vCeyuanR*wCe :null;
+    const na_pinyinR =vPinyinR!=null ?vPinyinR*wPin :null;
+    const na_zaojuR  =(vZaojuR!=null&&!isJilid1)?vZaojuR*wZao:null;
     const dakaoEntriesR=nilaiMuridR.filter(n=>n.jenis_penilaian==='dakao');
     const dakaoByJenisR={};
     dakaoEntriesR.forEach(n=>{ if(n.nilai!=null){ if(!dakaoByJenisR[n.sub_jenis]) dakaoByJenisR[n.sub_jenis]=[]; dakaoByJenisR[n.sub_jenis].push(Number(n.nilai)); } });
@@ -431,9 +434,9 @@ async function generate(){
 
     const na_tingxie=vTingxie!=null?vTingxie*0.10:null;
     const na_lianxi =vLianxi!=null ?vLianxi*0.10 :null;
-    const na_ceyuan =vCeyuan!=null ?vCeyuan*0.15 :null;
-    const na_pinyin =vPinyin!=null ?vPinyin*0.15 :null;
-    const na_zaoju  =vZaoju!=null  ?vZaoju*0.10  :null;
+    const na_ceyuan =vCeyuan!=null ?vCeyuan*wCe :null;
+    const na_pinyin =vPinyin!=null ?vPinyin*wPin :null;
+    const na_zaoju  =(vZaoju!=null&&!isJilid1)?vZaoju*wZao:null;
 
     const dakaoEntries=nilaiMurid.filter(n=>n.jenis_penilaian==='dakao');
     const dakaoByJenis={};
@@ -541,7 +544,7 @@ async function generate(){
       if(vLianxi==null) kurang.push('练习');
       if(vCeyuan==null) kurang.push('测验');
       if(!isTKKelas && vPinyin==null) kurang.push('拼音');
-      if(!isTKKelas && vZaoju==null) kurang.push('造句');
+      if(!isTKKelas && !isJilid1 && vZaoju==null) kurang.push('造句');
       if(isTKKelas && vTS==null) kurang.push('听写读写');
       if(vDakao==null) kurang.push('大考');
       if(perilaku==='—') kurang.push('perilaku');
@@ -581,7 +584,7 @@ async function generate(){
         <tbody>
           ${isTKKelas
             ? nilaiRow('听写 · 读 · 写 (Dikte, Baca, Tulis)',vTS,'35%',na_ts)+nilaiRow('练习 (Liàn xí)',vLianxi,'10%',na_lianxi)+nilaiRow('测验 (Cè yàn)',vCeyuan,'15%',na_ceyuan)
-            : nilaiRow('听写 (Tīng xiě)',vTingxie,'10%',na_tingxie)+nilaiRow('练习 (Liàn xí)',vLianxi,'10%',na_lianxi)+nilaiRow('测验 (Cè yàn)',vCeyuan,'15%',na_ceyuan)+nilaiRow('汉语拼音 (Pīn yīn)',vPinyin,'15%',na_pinyin)+nilaiRow('造句 (Zào jù)',vZaoju,'10%',na_zaoju)}
+            : nilaiRow('听写 (Tīng xiě)',vTingxie,'10%',na_tingxie)+nilaiRow('练习 (Liàn xí)',vLianxi,'10%',na_lianxi)+nilaiRow('测验 (Cè yàn)',vCeyuan,isJilid1?'20%':'15%',na_ceyuan)+nilaiRow('汉语拼音 (Pīn yīn)',vPinyin,isJilid1?'20%':'15%',na_pinyin)+(isJilid1?'':nilaiRow('造句 (Zào jù)',vZaoju,'10%',na_zaoju))}
           <tr style="background:#fff8f8">
             <td>出勤情况 Kehadiran</td><td class="tc">5%</td>
             <td class="tc">${hadir}/${totalPertemuan} pertemuan</td>
