@@ -1199,9 +1199,11 @@ async function loadIuran() {
 
   // Ambil baris iuran yang SUDAH ada untuk bulan ini (kalau ada)
   let iuranData = [];
-  if (allSiswaIds.length) {
-    const { data } = await db.from('iuran').select('*').in('siswa_id', allSiswaIds).eq('bulan_tagihan', bulan);
-    iuranData = data || [];
+  // Dipecah per 100 murid supaya alamat permintaan tidak kepanjangan saat murid banyak
+  for (let i = 0; i < allSiswaIds.length; i += 100) {
+    const { data, error } = await db.from('iuran').select('*').in('siswa_id', allSiswaIds.slice(i, i + 100)).eq('bulan_tagihan', bulan);
+    if (error) { console.error('iuran:', error); alert('❌ Gagal memuat data iuran: ' + error.message); break; }
+    iuranData = iuranData.concat(data || []);
   }
   const iuranMap = {};
   iuranData.forEach(i => { iuranMap[i.siswa_id+'_'+i.kelas_id] = i; });
