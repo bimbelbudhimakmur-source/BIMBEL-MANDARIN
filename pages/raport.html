@@ -299,11 +299,13 @@ async function generate(){
 
   // Load perilaku per murid dari DB
   const {data:perilakuAll}=await db.from('penilaian_perilaku')
-    .select('siswa_id,nilai')
+    .select('siswa_id,nilai,hantei')
     .eq('kelas_id',kelasId).eq('semester',parseInt(sem)).eq('tahun',parseInt(tahun))
     .in('siswa_id',siswaIds);
   const perilakuMap={};
-  (perilakuAll||[]).forEach(p=>{perilakuMap[p.siswa_id]=p.nilai;});
+  const hanteiMap={};
+  (perilakuAll||[]).forEach(p=>{perilakuMap[p.siswa_id]=p.nilai; if(p.hantei) hanteiMap[p.siswa_id]=p.hantei;});
+  const warnList=[];
 
   // Program khusus (Speaking / HSK Mock Test) untuk kelas ini pada semester ini.
   // Dibungkus try/catch supaya raport tetap jalan walau tabel belum dibuat.
@@ -533,6 +535,21 @@ async function generate(){
     })();
 
     muridList.push({id:s.id, nama:s.nama_lengkap});
+    {
+      const kurang=[];
+      if(!isTKKelas && vTingxie==null) kurang.push('听写');
+      if(vLianxi==null) kurang.push('练习');
+      if(vCeyuan==null) kurang.push('测验');
+      if(!isTKKelas && vPinyin==null) kurang.push('拼音');
+      if(!isTKKelas && vZaoju==null) kurang.push('造句');
+      if(isTKKelas && vTS==null) kurang.push('听写读写');
+      if(vDakao==null) kurang.push('大考');
+      if(perilaku==='—') kurang.push('perilaku');
+      if(totalPertemuan===0) kurang.push('absensi');
+      const aneh=nilaiMurid.some(n=>n.nilai!=null && (Number(n.nilai)<0||Number(n.nilai)>100));
+      if(aneh) kurang.push('⚠NILAI DI LUAR 0-100');
+      if(kurang.length) warnList.push(s.nama_lengkap+' (belum ada: '+kurang.join(', ')+')');
+    }
 
     const perilakuLabel={'A':'A — Sangat Baik','B':'B — Baik','C':'C — Cukup','D':'D — Perlu Bimbingan'};
 
@@ -713,11 +730,12 @@ async function generate(){
   panel.style.display = 'block';
   panel.dataset.hadContent = '1';
 
-  setMsg('');
+  setMsg(warnList.length ? '⚠️ PERIKSA SEBELUM CETAK — '+warnList.length+' murid datanya belum lengkap: '+warnList.join(' • ') : '');
+  muridList.forEach(function(m){ if(hanteiMap[m.id]) setHantei(m.id, hanteiMap[m.id], true); });
   document.getElementById('btnPrint').style.display = 'inline-block';
 }
 
-async function setHantei(siswaId, val) {
+async function setHantei(siswaId, val, dariDB) {
   const valEl = document.getElementById('hantei_val_'+siswaId);
   const subEl = document.getElementById('hantei_sub_'+siswaId);
   if (valEl) { valEl.textContent = val; valEl.style.color = val==='升班'?'#059669':'#dc2626'; }
@@ -726,13 +744,21 @@ async function setHantei(siswaId, val) {
   const btnLiu   = document.getElementById('btn_liu_'+siswaId);
   if (btnSheng) { btnSheng.style.background = val==='升班'?'#b01020':'#fff'; btnSheng.style.color = val==='升班'?'#fff':'#b01020'; }
   if (btnLiu)   { btnLiu.style.background   = val==='留班'?'#374151':'#fff'; btnLiu.style.color   = val==='留班'?'#fff':'#6b7280'; }
+  if (dariDB) return;
 
-  // Simpan hantei ke DB (penilaian_perilaku.hantei)
+  // Simpan hantei ke DB — per murid + kelas + semester + tahun (upsert supaya tersimpan walau perilaku belum diisi)
   try {
-    await db.from('penilaian_perilaku')
-      .update({ hantei: val, updated_at: new Date().toISOString() })
-      .eq('siswa_id', siswaId)
-      .eq('tahun', parseInt(document.getElementById('selTahun').value) || new Date().getFullYear());
+    const { data:{ user } } = await db.auth.getUser();
+    const { error } = await db.from('penilaian_perilaku').upsert({
+      siswa_id: siswaId,
+      kelas_id: document.getElementById('selKelas').value,
+      semester: parseInt(document.getElementById('selSem').value),
+      tahun: parseInt(document.getElementById('selTahun').value),
+      hantei: val,
+      updated_by: user?.id || null,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'siswa_id,kelas_id,semester,tahun' });
+    if (error) { console.warn('setHantei DB:', error); alert('⚠️ 判定 tampil di layar tapi GAGAL tersimpan: '+error.message); }
   } catch(e) { console.warn('setHantei DB save failed:', e); }
 }
 

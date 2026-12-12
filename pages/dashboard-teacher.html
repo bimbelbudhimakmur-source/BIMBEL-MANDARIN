@@ -2121,6 +2121,10 @@ async function simpanNilai() {
   });
 
   if (!rows.length) { alert('Tidak ada nilai yang diisi!'); return; }
+  const salah = rows.filter(r => !isFinite(r.nilai) || r.nilai < 0 || r.nilai > 100);
+  if (salah.length) { alert('❌ Ada '+salah.length+' nilai di luar rentang 0–100. Perbaiki dulu (kotak merah), lalu simpan lagi.'); 
+    document.querySelectorAll('.nilai-input').forEach(i=>{ const v=parseFloat(i.value); i.style.borderColor = (i.value!=='' && (v<0||v>100||isNaN(v))) ? '#dc2626' : '#e5e7eb'; });
+    return; }
 
   const { error } = await db.from('nilai_detail').upsert(rows,
     { onConflict: 'siswa_id,kelas_id,semester,tahun,jenis_penilaian,sub_jenis,bab,range_bab,tanggal_tugas' });
