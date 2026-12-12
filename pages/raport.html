@@ -188,8 +188,9 @@ let kelasList=[], guruNama='';
   // Set default
   const now=new Date();
   const y=now.getFullYear(), m=now.getMonth()+1;
-  document.getElementById('selTahun').value = String(y);
-  document.getElementById('selSem').value = m<=6?'1':'2';
+  // Pilihan awal: Jul–Des = Sem 2; Feb–Jun = Sem 1; Januari = buka Sem 2 tahun lalu (saat itu raport semester yang baru selesai dicetak). Bisa diganti manual.
+  document.getElementById('selTahun').value = String(m===1 ? y-1 : y);
+  document.getElementById('selSem').value = (m===1 || m>=7) ? '2' : '1';
 
   // Load kelas
   let q=db.from('kelas').select('id,kode_kelas,jilid,nama_level,program:program_id(kode),guru:guru_id(id,nama_lengkap)').eq('is_active',true).order('kode_kelas');
@@ -258,7 +259,7 @@ async function generate(){
 
   const jlbl=(kelas.jilid===0||kelas.jilid==='0'?'TK':'Jilid '+kelas.jilid);
   const semLabel='Semester '+sem+' — '+tahun;
-  // Sem 1: Jan-Jun | Sem 2: Jul-Des (tahun yang sama, format YYYY)
+  // Sem 1: Jan–Jun | Sem 2: Jul–Des (tahun yang sama, format YYYY)
   const tglMulai=sem==='1'?tahun+'-01-01':tahun+'-07-01';
   const tglAkhir=sem==='1'?tahun+'-06-30':tahun+'-12-31';
   const semStr='Semester '+sem;

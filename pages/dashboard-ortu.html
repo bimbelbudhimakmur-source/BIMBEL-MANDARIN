@@ -90,8 +90,9 @@ const labelJenis = k => { const j = JENIS[String(k||'').toLowerCase()]; return j
   const { data: p } = await db.from('profiles').select('role').eq('id', session.user.id).single();
   if (!p || p.role !== 'parent') { location.replace('../index.html'); return; }
   const w = new Date(Date.now() + 7*3600*1000), m = w.getUTCMonth() + 1;
-  document.getElementById('pSem').value = m >= 7 ? '2' : '1';
-  document.getElementById('pTahun').value = w.getUTCFullYear();
+  // Pilihan awal: Januari membuka Sem 2 tahun lalu (hasil semester yang baru selesai); bisa diganti manual
+  document.getElementById('pSem').value = (m === 1 || m >= 7) ? '2' : '1';
+  document.getElementById('pTahun').value = m === 1 ? w.getUTCFullYear() - 1 : w.getUTCFullYear();
   document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') cari(); });
 })();
 
