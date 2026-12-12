@@ -515,6 +515,8 @@ async function loadPendaftaran() {
     if (!data.length) { tbody.innerHTML = '<tr><td colspan="'+cols+'" style="text-align:center;padding:40px;color:#6b7280">Tidak ada data pendaftaran</td></tr>'; daftarGroups = []; return; }
 
     daftarRowsById = {};
+    var kunciGanda = {};
+    data.forEach(function(d){ var k=(d.nama_lengkap||'').trim().toLowerCase()+'|'+String(d.telepon_ortu||'').replace(/[^0-9]/g,''); d._kg=k; kunciGanda[k]=(kunciGanda[k]||0)+1; });
     var map = {};
     data.forEach(function(d) {
       daftarRowsById[d.id] = d;
@@ -554,7 +556,7 @@ async function loadPendaftaran() {
         var on = approved || (d.semester_baru && d.pembayaran_ok);
         var bolehBukti = approved || (d.semester_baru && d.pembayaran_ok);
         html += '<tr>'
-          +'<td><strong>'+escH(d.nama_lengkap||'')+'</strong>'+(d.placement&&d.level_diinginkan?'<div style="font-size:11px;color:#6b7280">Level: '+escH(d.level_diinginkan)+'</div>':'')+'</td>'
+          +'<td><strong>'+escH(d.nama_lengkap||'')+'</strong>'+(kunciGanda[d._kg]>1?' <span class="badge badge-yellow" title="Ada '+kunciGanda[d._kg]+' pendaftaran dengan nama & nomor HP ortu yang sama">⚠ kemungkinan ganda</span>':'')+(d.placement&&d.level_diinginkan?'<div style="font-size:11px;color:#6b7280">Level: '+escH(d.level_diinginkan)+'</div>':'')+'</td>'
           +(showM ? '<td style="color:#6b7280">'+escH(d.nama_mandarin||'—')+'</td>' : '')
           +'<td>'+(d.created_at?new Date(d.created_at).toLocaleDateString('id-ID'):'—')+'</td>'
           +'<td style="text-align:center">'+(rejected?'<span class="badge badge-red">Ditolak</span>':toggleBayarHTML(on, approved, d.id))+'</td>'
@@ -590,7 +592,8 @@ async function masukkanGrupDaftar(kelasId) {
   var ok = g.rows.filter(function(r){ return r.status==='pending' && r.semester_baru && r.pembayaran_ok; });
   if (!ok.length) { alert('Belum ada pendaftar yang pembayarannya disetujui.'); return; }
   var belum = g.rows.filter(function(r){ return r.status==='pending' && r.semester_baru && !r.pembayaran_ok; }).length;
-  if (!confirm('Masukkan '+ok.length+' murid ke kelas '+g.kelas.kode_kelas+'?\n\nMereka langsung resmi terdata, tagihan masuk Bendahara, dan tercatat di periode '+g.kelas.periode_mulai_tahun+' Sem '+g.kelas.periode_mulai_semester+'.'+(belum?'\n\n('+belum+' pendaftar yang belum disetujui TIDAK ikut dimasukkan.)':''))) return;
+  var namaOk = ok.slice(0,20).map(function(x){return '• '+x.nama_lengkap;}).join('\n') + (ok.length>20 ? '\n… dan '+(ok.length-20)+' lainnya' : '');
+  if (!confirm('Masukkan '+ok.length+' murid ke kelas '+g.kelas.kode_kelas+'?\n\n'+namaOk+'\n\nMereka langsung resmi terdata, tagihan masuk Bendahara, dan tercatat di periode '+g.kelas.periode_mulai_tahun+' Sem '+g.kelas.periode_mulai_semester+'.'+(belum?'\n\n('+belum+' pendaftar yang belum disetujui TIDAK ikut dimasukkan.)':''))) return;
   var msg = await prosesGrupSemesterBaru([{ kelas: g.kelas, list: ok }]);
   alert(msg);
   await loadPendaftaran(); await loadStats(); await updateBadgePlacement();
@@ -796,7 +799,7 @@ async function showDetailDaftar(id) {
       + (d.status==='pending'
       ? '<button class="btn btn-success" onclick="proseskan(\''+d.id+'\',\'approved\');closeModal(\'modalDetailDaftar\')">✓ Setujui</button>'
         +'<button class="btn btn-danger" onclick="proseskan(\''+d.id+'\',\'rejected\');closeModal(\'modalDetailDaftar\')">✗ Tolak</button>'
-      : '');
+      : (d.status==='approved' ? '<button class="btn btn-danger" onclick="batalkanPersetujuan(\''+d.id+'\')">↩ Batalkan Persetujuan</button>' : ''));
     document.getElementById('modalDetailDaftar').classList.remove('hidden');
   } catch(e) { console.error('showDetailDaftar:',e); }
 }
@@ -820,8 +823,9 @@ var setujuiDaftarId = null;
 async function proseskan(id, status) {
   if (status === 'approved') {
     // pendaftar mandiri: admin menentukan sendiri periodenya sebelum menyetujui
-    var rd = (await db.from('pendaftaran').select('nama_lengkap,placement').eq('id', id).single()).data;
+    var rd = (await db.from('pendaftaran').select('nama_lengkap,placement,kelas:kelas_dipilih(kode_kelas)').eq('id', id).single()).data;
     setujuiDaftarId = id;
+    window._setujuiRingkas = rd ? (rd.nama_lengkap + (rd.placement ? ' (PLACEMENT)' : (rd.kelas ? ' → kelas ' + rd.kelas.kode_kelas : ''))) : '';
     var pn = periodeNow();
     document.getElementById('sd_info').innerHTML = 'Pendaftar: <strong>' + (rd ? rd.nama_lengkap : '—') + '</strong>' + (rd && rd.placement ? ' <span style="color:#b45309">(PLACEMENT)</span>' : '');
     document.getElementById('sd_tahun').value = pn.tahun; document.getElementById('sd_sem').value = pn.semester;
@@ -833,6 +837,7 @@ async function proseskan(id, status) {
 async function konfirmasiSetujuiDaftar() {
   var t = parseInt(document.getElementById('sd_tahun').value), sm = parseInt(document.getElementById('sd_sem').value);
   if (!t || t < 2000 || t > 2100) { alert('Isi tahun periode dengan benar.'); return; }
+  if (!confirm('Setujui pendaftaran ini?\n\n' + (window._setujuiRingkas || '') + '\nPeriode: ' + t + ' Sem ' + sm + '\n\nMurid akan langsung terdata & tagihan terbit. (Bisa dibatalkan lewat tombol ↩ Batalkan Persetujuan di detail.)')) return;
   closeModal('modalSetujuiDaftar');
   await prosesPendaftaran(setujuiDaftarId, 'approved', { tahun: t, semester: sm });
 }
@@ -1401,6 +1406,51 @@ async function hapusPendaftaran(id, nama) {
     if (er) { alert('❌ Gagal hapus: '+er.message); return; }
     await loadPendaftaran(); await loadStats(); await updateBadgePlacement();
   } catch(e) { alert('❌ Error: '+e.message); }
+}
+
+
+// Batalkan persetujuan pendaftaran yang salah pencet: murid, enrollment, tagihan & pemasukan yang
+// terbentuk dari persetujuan itu dihapus, lalu pendaftaran kembali ke 'pending'.
+// DITOLAK otomatis kalau murid sudah punya nilai / absensi / iuran (data nyata) supaya tidak hilang.
+async function batalkanPersetujuan(id) {
+  try {
+    var d = (await db.from('pendaftaran').select('id,nama_lengkap,status,siswa_id').eq('id', id).single()).data;
+    if (!d || d.status !== 'approved') { alert('Pendaftaran ini tidak berstatus disetujui.'); return; }
+    var sid = d.siswa_id;
+    if (sid) {
+      var cnt = async function(tbl){ var r = await db.from(tbl).select('id',{count:'exact',head:true}).eq('siswa_id',sid); return r.error ? -1 : (r.count||0); };
+      var nNilai = await cnt('nilai_detail'), nAbs = await cnt('absensi'), nIuran = await cnt('iuran');
+      if (nNilai < 0 || nAbs < 0 || nIuran < 0) { alert('❌ Gagal memeriksa data murid. Dibatalkan, tidak ada yang berubah.'); return; }
+      if (nNilai + nAbs + nIuran > 0) {
+        alert('⛔ Tidak bisa dibatalkan otomatis.\n\n'+d.nama_lengkap+' sudah punya data: '+nNilai+' nilai, '+nAbs+' absensi, '+nIuran+' iuran.\nMenghapusnya akan menghilangkan data tersebut.\n\nJika murid memang harus keluar, gunakan menu Data Murid (nonaktifkan).');
+        return;
+      }
+    }
+    if (!confirm('↩ BATALKAN persetujuan "'+d.nama_lengkap+'"?\n\n'+(sid ? 'Data murid, kelas, tagihan dan pemasukan pendaftarannya akan DIHAPUS, lalu pendaftaran kembali ke status menunggu.' : 'Pendaftaran kembali ke status menunggu.'))) return;
+    if (!confirm('Yakin? Konfirmasi terakhir untuk membatalkan "'+d.nama_lengkap+'".')) return;
+
+    if (sid) {
+      var tg = (await db.from('tagihan').select('id,transaksi_id').eq('siswa_id', sid)).data || [];
+      var trxIds = tg.map(function(x){return x.transaksi_id;}).filter(Boolean);
+      var steps = [
+        function(){ return db.from('tagihan').delete().eq('siswa_id', sid); },
+        function(){ return trxIds.length ? db.from('transaksi').delete().in('id', trxIds) : {error:null}; },
+        function(){ return db.from('placement').delete().eq('siswa_id', sid); },
+        function(){ return db.from('enrollment').delete().eq('siswa_id', sid); },
+        function(){ return db.from('pendaftaran').update({siswa_id:null}).eq('id', id); },
+        function(){ return db.from('siswa').delete().eq('id', sid); }
+      ];
+      for (var i = 0; i < steps.length; i++) {
+        var er = (await steps[i]()).error;
+        if (er) { alert('❌ Gagal di langkah '+(i+1)+': '+er.message+'\n\nPeriksa Data Murid / Tagihan lalu coba lagi.'); await loadPendaftaran(); return; }
+      }
+    }
+    var up = (await db.from('pendaftaran').update({status:'pending', diproses_oleh:null, waktu_proses:null}).eq('id', id)).error;
+    if (up) { alert('❌ Gagal mengembalikan ke pending: '+up.message); return; }
+    closeModal('modalDetailDaftar');
+    alert('✅ Persetujuan dibatalkan. Pendaftaran kembali ke status menunggu.');
+    await loadPendaftaran(); await loadStats(); await updateBadgePlacement();
+  } catch(e) { console.error('batalkanPersetujuan:', e); alert('❌ Error: '+e.message); }
 }
 
 async function hapusPlacement(plId) {
