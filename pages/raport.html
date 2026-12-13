@@ -219,6 +219,7 @@ function applyKertas(){
     ? '@page{size:148mm 210mm;margin:0;} @media print{html,body,#pages{width:148mm!important;}}'
     : '@page{size:210mm 297mm;margin:0;}';
   try{ localStorage.setItem('raport_kertas', k); }catch(e){}
+  if (typeof fitPages === 'function') fitPages();
 }
 (function(){ try{ const k = localStorage.getItem('raport_kertas'); if(k==='A5'){ document.getElementById('selKertas').value='A5'; } }catch(e){} document.addEventListener('DOMContentLoaded', applyKertas); if(document.readyState!=='loading') applyKertas(); })();
 
@@ -233,9 +234,29 @@ window.addEventListener('afterprint', function(){
   if (p && p.dataset.hadContent === '1') p.style.display = 'block';
 });
 
+
+// Otomatis kecilkan isi tiap halaman raport bila lebih panjang dari 1 lembar (mis. ada nilai HSK / event tambahan),
+// supaya TIDAK pindah ke lembar kedua. Halaman yang muat tetap ukuran normal.
+function fitPages(){
+  try{
+    const base = (document.body.dataset.kertas === 'A5') ? 0.7 : 1;
+    const tinggiLembar = 297 * 96 / 25.4;            // tinggi 1 lembar A4 (px) pada zoom 1
+    document.querySelectorAll('#pages .page').forEach(pg=>{
+      pg.style.zoom = '1';                            // ukur dalam ukuran asli
+      const h = pg.scrollHeight;
+      const fit = h > tinggiLembar + 3 ? (tinggiLembar / h) * 0.985 : 1;   // toleransi 3px (pembulatan); 0.985 = sisa pengaman agar tidak tumpah
+      if (fit < 1) pg.style.zoom = String(base * fit);
+      else pg.style.zoom = '';                        // kembali ke aturan CSS (A4 = 1, A5 = .7)
+    });
+  }catch(e){ console.warn('fitPages:', e); }
+}
+window.addEventListener('beforeprint', fitPages);
+window.addEventListener('load', function(){ setTimeout(fitPages, 300); });
+
 function doPrint(){
   const p = document.getElementById('hanteiPanel');
   if (p) p.style.setProperty('display','none','important');
+  fitPages();
   window.print();
 }
 
@@ -737,6 +758,7 @@ async function generate(){
   setMsg(warnList.length ? '⚠️ PERIKSA SEBELUM CETAK — '+warnList.length+' murid datanya belum lengkap: '+warnList.join(' • ') : '');
   muridList.forEach(function(m){ if(hanteiMap[m.id]) setHantei(m.id, hanteiMap[m.id], true); });
   document.getElementById('btnPrint').style.display = 'inline-block';
+  fitPages(); setTimeout(fitPages, 400);
 }
 
 async function setHantei(siswaId, val, dariDB) {
@@ -887,6 +909,7 @@ async function generateCalistung(kelas, sem, tahun) {
 
   setMsg('');
   document.getElementById('btnPrint').style.display='inline-block';
+  fitPages(); setTimeout(fitPages, 400);
 }
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}</script>
