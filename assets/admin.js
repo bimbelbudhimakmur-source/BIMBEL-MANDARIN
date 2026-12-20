@@ -1787,6 +1787,20 @@ async function editKelasDariRR(kelasId) {
 // ============================================
 var rrMergePilih = {};
 
+async function loadKenaikanGuruToggle() {
+  try {
+    var r = await db.from('system_settings').select('value').eq('key','kenaikan_dibuka').maybeSingle();
+    var el = document.getElementById('kenaikanGuruBoleh');
+    if (el) el.checked = !!(r.data && r.data.value === 'true');
+  } catch(e) { console.warn('kenaikan toggle:', e.message); }
+}
+async function toggleKenaikanGuru(val) {
+  var el = document.getElementById('kenaikanGuruBoleh');
+  var r = await db.from('system_settings').upsert({ key:'kenaikan_dibuka', value:String(!!val), updated_at:new Date().toISOString() }, { onConflict:'key' });
+  if (r.error) { alert('Gagal menyimpan: ' + r.error.message); if (el) el.checked = !val; return; }
+  alert(val ? 'Menu PENGATURAN KENAIKAN DIBUKA untuk guru.' : 'Menu PENGATURAN KENAIKAN DITUTUP untuk guru.');
+}
+
 function showRRTab(name) {
   ['du','merge','tinggal'].forEach(function(n){
     var pane = document.getElementById('rrPane_'+n), btn = document.getElementById('rrTabBtn_'+n);
@@ -1794,7 +1808,7 @@ function showRRTab(name) {
     if (btn) btn.className = 'btn ' + (n === name ? 'btn-primary' : 'btn-secondary');
   });
   if (name === 'merge') { rrMergePilih = {}; renderMergeRR(); }
-  if (name === 'tinggal') filterRR();
+  if (name === 'tinggal') { filterRR(); loadKenaikanGuruToggle(); }
   if (name === 'du') renderDU();
 }
 
