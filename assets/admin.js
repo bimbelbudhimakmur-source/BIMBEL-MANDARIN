@@ -2514,10 +2514,17 @@ async function deleteKelas(id,kode) {
   if(!confirm('Hapus / arsipkan kelas '+kode+'?')) return;
   try {
     // Cek apakah kelas ini masih ada murid aktif
-    var enrollAktif=(await db.from('enrollment').select('id').eq('kelas_id',id).eq('is_active',true)).data||[];
+    var enrollRaw=(await db.from('enrollment').select('id,siswa:siswa_id(status)').eq('kelas_id',id).eq('is_active',true)).data||[];
+    var enrollAktif=enrollRaw.filter(function(e){ return e.siswa && e.siswa.status; });
+    // Enrollment 'nyangkut' milik murid NONAKTIF tidak dihitung: dirapikan otomatis
+    var enrollBasi=enrollRaw.filter(function(e){ return !(e.siswa && e.siswa.status); }).map(function(e){ return e.id; });
     if (enrollAktif.length>0) {
       alert('⚠️ Kelas "'+kode+'" tidak bisa dihapus!\nMasih ada '+enrollAktif.length+' murid aktif di kelas ini.\n\nPindahkan murid-murid tersebut terlebih dahulu.');
       return;
+    }
+    if (enrollBasi.length) {
+      var erB=(await db.from('enrollment').update({is_active:false}).in('id',enrollBasi)).error;
+      if (erB) { alert('❌ Gagal merapikan enrollment murid nonaktif: '+erB.message); return; }
     }
     // Kelas yang pernah punya murid: ARSIPKAN (nonaktif + tanggal selesai) supaya data historis Leader tetap terbaca
     var riwayat=(await db.from('enrollment').select('id',{count:'exact',head:true}).eq('kelas_id',id)).count||0;
