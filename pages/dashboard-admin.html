@@ -160,19 +160,20 @@
 
       <!-- TAB 3: PENGARAHAN MURID TINGGAL KELAS -->
       <div id="rrPane_tinggal" style="display:none">
-      <div class="page-sub">Murid <b>tinggal kelas (留班)</b> diarahkan manual ke kelas. Murid <b>naik (升班)</b> tidak perlu dipindah satu-satu: cukup ubah detail kelasnya (jilid, nama, dll) di Data Kelas.</div>
+      <div class="page-sub">Murid <b>naik (升班)</b>: pilih <b>pindah ke kelas yang sudah ada di list</b> (semua jilid) atau <b>tetap di kelas yang sama</b>. Murid <b>tinggal kelas (留班)</b> diarahkan ke kelas lain. Kalau kelas tujuan belum ada, <b>buat kelas dulu</b> (tombol ➕ Buat Kelas), baru arahkan muridnya.</div>
       <div id="rrSummary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"></div>
       <div class="toolbar">
           <input class="search-input" id="searchRR" placeholder="🔍 Cari nama murid..." oninput="filterRR()">
           <select class="filter-select" id="filterStatusRR" onchange="filterRR()">
             <option value="tinggal">Tinggal Kelas 留班 (perlu diarahkan)</option>
-            <option value="naik">Naik 升班 (ubah detail kelas)</option>
+            <option value="naik">Naik 升班 (perlu diarahkan)</option>
             <option value="belum">Belum ditentukan guru</option>
             <option value="all">Semua murid aktif</option>
           </select>
           <select class="filter-select" id="filterKelasRR" onchange="filterRR()">
             <option value="">Semua Kelas</option>
           </select>
+          <button class="btn btn-primary" onclick="openModalTambahKelas()">➕ Buat Kelas Baru</button>
         </div>
       <div id="rrNaikBox" style="display:none"></div>
       <div class="table-wrap" id="rrTableWrap">
