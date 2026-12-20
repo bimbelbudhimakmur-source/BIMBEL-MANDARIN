@@ -3641,8 +3641,8 @@ async function loadKenaikan() {
       (data || []).forEach(h => { if (!knHantei[h.siswa_id]) knHantei[h.siswa_id] = h.hantei; });
     }
     let q = db.from('kelas')
-      .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,program_id,enrollment(is_active,siswa:siswa_id(status))')
-      .eq('is_active', true).order('jilid').order('kode_kelas');
+      .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,program_id,menunggu_semester,periode_mulai_tahun,periode_mulai_semester,enrollment(is_active,siswa:siswa_id(status))')
+      .or('is_active.eq.true,menunggu_semester.eq.true').order('jilid').order('kode_kelas');
     if (guruData?.program_id) q = q.eq('program_id', guruData.program_id);
     const kr = await q;
     if (kr.error) throw new Error(kr.error.message);
@@ -3704,7 +3704,7 @@ function renderKenaikan() {
       let opts = '<option value="">' + (naik ? '\u27A1\uFE0F Arahkan ke kelas Jilid ' + knJilid(k.jilid + 1) + '...' : '\u27A1\uFE0F Pindah ke kelas...') + '</option>';
       tujuan.forEach(x => {
         const cnt = (x.enrollment || []).filter(e => e.is_active && e.siswa && e.siswa.status !== false).length;
-        opts += '<option value="' + x.id + '">' + knEsc(x.kode_kelas) + ' · Jilid ' + knJilid(x.jilid) + ' (' + cnt + ' murid)</option>';
+        opts += '<option value="' + x.id + '">' + knEsc(x.kode_kelas) + ' · Jilid ' + knJilid(x.jilid) + (x.menunggu_semester ? ' \uD83D\uDD52 Semester Baru ' + x.periode_mulai_tahun + ' Sem ' + x.periode_mulai_semester : '') + ' (' + cnt + ' murid)</option>';
       });
       aksi = '<div style="display:flex;flex-direction:column;gap:6px;min-width:200px">' +
         (tujuan.length
@@ -3724,7 +3724,8 @@ async function knPindah(siswaId, selEl) {
   const kelasId = selEl.value;
   if (!kelasId) return;
   const txt = selEl.options[selEl.selectedIndex].text;
-  if (!confirm('Pindahkan murid ke kelas ' + txt + '?')) { selEl.value = ''; return; }
+  const wait = txt.indexOf('\uD83D\uDD52') >= 0;
+  if (!confirm('Pindahkan murid ke kelas ' + txt + '?' + (wait ? '\n\n\uD83D\uDD52 Ini kelas SEMESTER BARU (belum aktif). Murid langsung keluar dari kelasmu dan akan muncul di kelas baru saat kelas itu aktif.' : ''))) { selEl.value = ''; return; }
   try {
     const up = await db.from('enrollment').update({ is_active: false, has_determination: true })
       .eq('siswa_id', siswaId).eq('is_active', true);
