@@ -2490,6 +2490,11 @@ async function simpanKelas() {
       if(!er && oldK){
         if (kelasMenunggu && !oldK.menunggu_semester && oldK.is_active!==false) { var nEn=(oldK.enrollment||[]).filter(function(e){return e.is_active;}).length; if(!nEn || confirm('Kelas ini sudah berisi '+nEn+' murid (pendaftar awal).\n\nOK = jadikan kelas SEMESTER BARU: nonaktif sampai '+pmT+' Sem '+pmS+', tidak dihitung gaji/statistik/absensi dulu, murid tetap tercatat di kelas ini dan ikut aktif otomatis saat semester dimulai.\nBatal = biarkan kelas tetap aktif.')) er=(await db.from('kelas').update({is_active:false,menunggu_semester:true}).eq('id',editingKelasId)).error; }
         else if (kelasMenunggu && oldK.menunggu_semester) { /* tetap menunggu */ }
+        else if (!kelasMenunggu && !oldK.menunggu_semester && oldK.is_active===false) {
+          if (confirm('Kelas ini berstatus NONAKTIF.\n\nOK = AKTIFKAN kembali kelas ini.\nBatal = biarkan nonaktif (hanya simpan perubahan lain).')) {
+            er=(await db.from('kelas').update({is_active:true}).eq('id',editingKelasId)).error;
+          }
+        }
         else if (!kelasMenunggu && oldK.menunggu_semester) { er=(await db.from('kelas').update({is_active:true,menunggu_semester:false}).eq('id',editingKelasId)).error; }
       }
       if(er){alert('Error: '+er.message);return;}
