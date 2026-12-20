@@ -1590,7 +1590,7 @@ function renderRR(list) {
     var kelasList = allKelasRR || [];
     var filteredKelas;
     if (hantei === '\u5347\u73ED') {
-      filteredKelas = kelasList.filter(function(k){ return k.jilid === currentJilid+1; });
+      filteredKelas = kelasList.slice();   // murid naik: boleh ke SEMUA kelas di list (semua jilid)
     } else if (hantei === '\u7559\u73ED') {
       filteredKelas = kelasList.filter(function(k){ return k.jilid === currentJilid; });
     } else {
@@ -1599,14 +1599,22 @@ function renderRR(list) {
 
     var kelasOpts = '<option value="">-- Pilih Kelas --</option>';
     filteredKelas.forEach(function(k){
-      if (hantei === '\u7559\u73ED' && kelas && k.id === kelas.id) return;
+      if ((hantei === '\u7559\u73ED' || hantei === '\u5347\u73ED') && kelas && k.id === kelas.id) return;
       var cnt = k.enrollment ? k.enrollment.filter(function(e){return e.is_active && e.siswa && e.siswa.status !== false;}).length : 0;
-      kelasOpts += '<option value="'+k.id+'">'+k.kode_kelas+' ('+cnt+' murid)</option>';
+      kelasOpts += '<option value="'+k.id+'">'+k.kode_kelas+' · Jilid '+jilidLabel(k.jilid)+' ('+cnt+' murid)</option>';
     });
 
     var kelasDropdown;
     if (hantei === '\u5347\u73ED' && showPenentuan && kelas) {
-      kelasDropdown = '<span style="font-size:12px;color:#16a34a">Naik bersama kelas</span> <button class="btn btn-secondary btn-sm" onclick="editKelasDariRR(\''+kelas.id+'\')">\u270F\uFE0F Edit Kelas</button>';
+      var adaTujuan = filteredKelas.some(function(k){ return !(kelas && k.id === kelas.id); });
+      kelasDropdown = '<div style="display:flex;flex-direction:column;gap:6px;min-width:190px">'
+        + (adaTujuan
+            ? '<select onchange="assignKelasInline(\'' + s.id + '\',this)" style="font-size:12px;padding:4px 8px;border:1px solid #e5e7eb;border-radius:6px">' + kelasOpts.replace('-- Pilih Kelas --','\u27A1\uFE0F Pindah ke kelas...') + '</select>'
+            : '<div style="font-size:12px;color:#b45309;background:#fef3c7;border-radius:6px;padding:4px 8px">Belum ada kelas tujuan. Buat kelas dulu.</div>')
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+        + '<button class="btn btn-secondary btn-sm" onclick="tetapDiKelasSama(\'' + s.id + '\')">\u2705 Tetap di kelas yang sama</button>'
+        + '<button class="btn btn-secondary btn-sm" onclick="openModalTambahKelas()">\u2795 Buat Kelas</button>'
+        + '</div></div>';
     } else {
       kelasDropdown = '<select onchange="assignKelasInline(\'' + s.id + '\',this)" style="font-size:12px;padding:4px 8px;border:1px solid #e5e7eb;border-radius:6px;min-width:140px">' + kelasOpts + '</select>';
     }
@@ -1658,6 +1666,18 @@ async function assignKelasInline(siswaId, selectEl) {
   } catch(e) { alert('Error: '+e.message); selectEl.value=''; }
 }
 
+async function tetapDiKelasSama(siswaId) {
+  var s = (allSiswaRR || []).find(function(x){ return x.id === siswaId; });
+  var ae = s ? getAktifEnrollmentRR(s) : null;
+  var kode = ae && ae.kelas ? ae.kelas.kode_kelas : 'kelas saat ini';
+  if (!confirm('Murid ' + (s ? s.nama_lengkap : '') + ' TETAP di kelas ' + kode + '?\n\nMurid tidak dipindah. Penentuan naik/tinggal ditandai selesai.')) return;
+  try {
+    var r = await db.from('penilaian_perilaku').update({ hantei: null }).eq('siswa_id', siswaId);
+    if (r.error) throw new Error(r.error.message);
+    await loadRR();
+  } catch(e) { alert('Error: ' + e.message); }
+}
+
 function getAktifEnrollmentRR(s) {
   if (s.enrollment) { for (var ei=0; ei<s.enrollment.length; ei++) { if (s.enrollment[ei].is_active) return s.enrollment[ei]; } }
   return null;
@@ -1682,7 +1702,7 @@ function renderRRSummary() {
   function card(bg, fg, num, label) {
     return '<div style="background:'+bg+';color:'+fg+';border-radius:10px;padding:10px 16px;min-width:150px"><div style="font-size:22px;font-weight:700">'+num+'</div><div style="font-size:12px">'+label+'</div></div>';
   }
-  box.innerHTML = card('#dcfce7','#16a34a',c.naik,'Naik 升班 · '+Object.keys(kelasNaik).length+' kelas')
+  box.innerHTML = card('#dcfce7','#16a34a',c.naik,'Naik 升班 · perlu diarahkan')
     + card('#fee2e2','#dc2626',c.tinggal,'Tinggal 留班 · perlu diarahkan')
     + card('#f3f4f6','#6b7280',c.belum,'Belum ditentukan guru');
 }
@@ -1705,11 +1725,6 @@ function filterRR() {
   // Program non-Mandarin tidak punya penentuan 升/留 -> tampilkan semua seperti biasa
   if (!mandarin) { wrap.style.display=''; naikBox.style.display='none'; renderRR(base); return; }
 
-  if (mode === 'naik') {
-    wrap.style.display = 'none'; naikBox.style.display = '';
-    renderRRNaik(base.filter(function(s){ return hanteiTipeRR(s)==='naik'; }));
-    return;
-  }
   wrap.style.display = ''; naikBox.style.display = 'none';
   renderRR(base.filter(function(s){ return mode==='all' || hanteiTipeRR(s)===mode; }));
 }
@@ -2465,6 +2480,7 @@ async function simpanKelas() {
       alert('✅ Kelas '+kodeKelas+' ditambahkan!'+(kelasMenunggu?'\n\n🕒 Status: KELAS SEMESTER BARU. Nonaktif dulu dan aktif otomatis saat '+pmT+' Sem '+pmS+' dimulai. Pendaftar ke kelas ini masuk tab Semester Baru.':''));
     }
     closeModal('modalKelas'); await loadKelas(); await loadStats();
+    try { if (typeof loadRR==='function' && document.getElementById('tableRR')) await loadRR(); } catch(_e){}
   } catch(e){console.error('simpanKelas:',e);alert('Error: '+e.message);}
 }
 
