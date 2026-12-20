@@ -1590,9 +1590,9 @@ function renderRR(list) {
     var kelasList = allKelasRR || [];
     var filteredKelas;
     if (hantei === '\u5347\u73ED') {
-      filteredKelas = kelasList.slice();   // murid naik: boleh ke SEMUA kelas di list (semua jilid)
+      filteredKelas = kelasList.filter(function(k){ return k.jilid === currentJilid+1; });   // murid naik: ke kelas jilid berikutnya yang SUDAH ada
     } else if (hantei === '\u7559\u73ED') {
-      filteredKelas = kelasList.filter(function(k){ return k.jilid === currentJilid; });
+      filteredKelas = kelasList.slice();   // murid tinggal: boleh ke SEMUA kelas di list (semua jilid)
     } else {
       filteredKelas = kelasList;
     }
@@ -1605,14 +1605,15 @@ function renderRR(list) {
     });
 
     var kelasDropdown;
-    if (hantei === '\u5347\u73ED' && showPenentuan && kelas) {
-      var adaTujuan = filteredKelas.some(function(k){ return !(kelas && k.id === kelas.id); });
+    if (showPenentuan && kelas && (hantei === '\u5347\u73ED' || hantei === '\u7559\u73ED')) {
+      var adaTujuan = filteredKelas.some(function(k){ return k.id !== kelas.id; });
+      var naik = (hantei === '\u5347\u73ED');
       kelasDropdown = '<div style="display:flex;flex-direction:column;gap:6px;min-width:190px">'
         + (adaTujuan
-            ? '<select onchange="assignKelasInline(\'' + s.id + '\',this)" style="font-size:12px;padding:4px 8px;border:1px solid #e5e7eb;border-radius:6px">' + kelasOpts.replace('-- Pilih Kelas --','\u27A1\uFE0F Pindah ke kelas...') + '</select>'
-            : '<div style="font-size:12px;color:#b45309;background:#fef3c7;border-radius:6px;padding:4px 8px">Belum ada kelas tujuan. Buat kelas dulu.</div>')
+            ? '<select onchange="assignKelasInline(\'' + s.id + '\',this)" style="font-size:12px;padding:4px 8px;border:1px solid #e5e7eb;border-radius:6px">' + kelasOpts.replace('-- Pilih Kelas --', naik ? '\u27A1\uFE0F Arahkan ke kelas Jilid '+jilidLabel(currentJilid+1)+'...' : '\u27A1\uFE0F Pindah ke kelas...') + '</select>'
+            : '<div style="font-size:12px;color:#b45309;background:#fef3c7;border-radius:6px;padding:4px 8px">'+(naik ? 'Belum ada kelas Jilid '+jilidLabel(currentJilid+1)+'. Buat kelas dulu.' : 'Belum ada kelas tujuan. Buat kelas dulu.')+'</div>')
         + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
-        + '<button class="btn btn-secondary btn-sm" onclick="tetapDiKelasSama(\'' + s.id + '\')">\u2705 Tetap di kelas yang sama</button>'
+        + (naik ? '' : '<button class="btn btn-secondary btn-sm" onclick="tetapDiKelasSama(\'' + s.id + '\')">\u2705 Tetap di kelas yang sama</button>')
         + '<button class="btn btn-secondary btn-sm" onclick="openModalTambahKelas()">\u2795 Buat Kelas</button>'
         + '</div></div>';
     } else {
