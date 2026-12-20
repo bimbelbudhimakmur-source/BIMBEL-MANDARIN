@@ -2695,7 +2695,7 @@ function showDetailMurid(id) {
 
 async function populateKelasDropdownMurid(selectedKelasId) {
   var sel = document.getElementById('mm_kelas');
-  var q = db.from('kelas').select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,program_id').eq('is_active',true).order('kode_kelas');
+  var q = db.from('kelas').select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,program_id,menunggu_semester,periode_mulai_tahun,periode_mulai_semester').or('is_active.eq.true,menunggu_semester.eq.true').order('kode_kelas');
   if (typeof activeProgramId !== 'undefined' && activeProgramId) q = q.eq('program_id', activeProgramId);
   var kelasList = (await q).data || [];
   var opts = '<option value="">-- Pilih --</option>';
@@ -2703,7 +2703,7 @@ async function populateKelasDropdownMurid(selectedKelasId) {
     var k = kelasList[i];
     var jamLbl = k.sesi==='sore' ? '16:00–17:45' : k.sesi==='malam' ? '18:00–19:45' : (k.sesi||'');
     var lvl = kelasLevelLabel(k);
-    opts += '<option value="'+k.id+'" data-jilid="'+k.jilid+'">'+k.kode_kelas+(lvl?' — '+lvl:'')+' ('+jamLbl+')</option>';
+    opts += '<option value="'+k.id+'" data-jilid="'+k.jilid+'">'+k.kode_kelas+(lvl?' — '+lvl:'')+' ('+jamLbl+')'+(k.menunggu_semester?' \uD83D\uDD52 Semester Baru '+k.periode_mulai_tahun+' Sem '+k.periode_mulai_semester:'')+'</option>';
   }
   sel.innerHTML = opts;
   sel.value = selectedKelasId || '';
