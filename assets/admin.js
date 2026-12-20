@@ -2,7 +2,7 @@
 // BMM ADMIN DASHBOARD — admin.js v3
 // ============================================
 
-var allMurid = [], allGuru = [], allKelas = [], allSiswaRR = [], allKelasRR = [], hanteiMap = {};
+var allMurid = [], allGuru = [], allKelas = [], allSiswaRR = [], allKelasRR = [], allKelasMenungguRR = [], hanteiMap = {};
 var selectedMurid = new Set(), selectedGuru = new Set(), selectedKelas = new Set();
 var editingMuridId = null, editingGuruId = null, editingKelasId = null;
 var tahunAjaranId = null;
@@ -1516,6 +1516,15 @@ async function loadRR() {
     if (typeof activeProgramId !== 'undefined' && activeProgramId) kelasResQ = kelasResQ.eq('program_id', activeProgramId);
     var kelasRes = await kelasResQ;
     allKelasRR = kelasRes.data || [];
+    // Kelas semester depan (menunggu) — hanya dipakai sbg tujuan pengarahan murid naik/tinggal
+    try {
+      var menungguQ = db.from('kelas')
+        .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,is_active,menunggu_semester,periode_mulai_tahun,periode_mulai_semester,program_id,enrollment(id,siswa_id,is_active,siswa:siswa_id(status))')
+        .eq('menunggu_semester', true).order('jilid').order('kode_kelas');
+      if (typeof activeProgramId !== 'undefined' && activeProgramId) menungguQ = menungguQ.eq('program_id', activeProgramId);
+      var mr = await menungguQ;
+      allKelasMenungguRR = mr.error ? [] : (mr.data || []);
+    } catch(_e) { allKelasMenungguRR = []; }
 
     // Load semua siswa aktif beserta enrollment
     var res = await db.from('siswa')
@@ -1587,7 +1596,7 @@ function renderRR(list) {
     }
 
     // Filter kelas berdasarkan hantei
-    var kelasList = allKelasRR || [];
+    var kelasList = (allKelasRR || []).concat(allKelasMenungguRR || []);
     var filteredKelas;
     if (hantei === '\u5347\u73ED') {
       filteredKelas = kelasList.filter(function(k){ return k.jilid === currentJilid+1; });   // murid naik: ke kelas jilid berikutnya yang SUDAH ada
@@ -1601,7 +1610,7 @@ function renderRR(list) {
     filteredKelas.forEach(function(k){
       if ((hantei === '\u7559\u73ED' || hantei === '\u5347\u73ED') && kelas && k.id === kelas.id) return;
       var cnt = k.enrollment ? k.enrollment.filter(function(e){return e.is_active && e.siswa && e.siswa.status !== false;}).length : 0;
-      kelasOpts += '<option value="'+k.id+'">'+k.kode_kelas+' · Jilid '+jilidLabel(k.jilid)+' ('+cnt+' murid)</option>';
+      kelasOpts += '<option value="'+k.id+'">'+k.kode_kelas+' · Jilid '+jilidLabel(k.jilid)+(k.menunggu_semester ? ' \uD83D\uDD52 Semester Baru '+k.periode_mulai_tahun+' Sem '+k.periode_mulai_semester : '')+' ('+cnt+' murid)</option>';
     });
 
     var kelasDropdown;
@@ -1635,7 +1644,9 @@ function renderRR(list) {
 async function assignKelasInline(siswaId, selectEl) {
   var kelasId = selectEl.value;
   if (!kelasId) return;
-  if (!confirm('Pindahkan murid ke kelas ' + selectEl.options[selectEl.selectedIndex].text + '?')) {
+  var _txt = selectEl.options[selectEl.selectedIndex].text;
+  var _wait = _txt.indexOf('\uD83D\uDD52') >= 0;
+  if (!confirm('Pindahkan murid ke kelas ' + _txt + '?' + (_wait ? '\n\n\uD83D\uDD52 Ini kelas SEMESTER BARU (belum aktif). Murid langsung keluar dari kelas lamanya dan akan muncul di kelas baru saat kelas itu aktif.' : ''))) {
     selectEl.value = ''; return;
   }
   try {
