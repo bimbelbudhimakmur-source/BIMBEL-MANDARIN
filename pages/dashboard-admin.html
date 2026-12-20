@@ -161,6 +161,10 @@
       <!-- TAB 3: PENGARAHAN MURID TINGGAL KELAS -->
       <div id="rrPane_tinggal" style="display:none">
       <div class="page-sub">Murid <b>tinggal kelas (留班)</b>: pindah ke kelas yang ada di list (semua jilid) atau tetap di kelas yang sama. Murid <b>naik (升班)</b>: wajib diarahkan ke kelas jilid berikutnya yang sudah ada. Kalau kelasnya belum ada, <b>buat kelas dulu</b> (tombol ➕ Buat Kelas), baru arahkan muridnya.</div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;font-size:13px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600"><input type="checkbox" id="kenaikanGuruBoleh" onchange="toggleKenaikanGuru(this.checked)"> Buka menu PENGATURAN KENAIKAN untuk guru</label>
+        <span style="color:#6b7280">Aktifkan setelah raport, penilaian, dan gaji selesai, dan kelas semester baru sudah didaftarkan. Guru memindahkan murid massal ke kelas semester baru.</span>
+      </div>
       <div id="rrSummary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"></div>
       <div class="toolbar">
           <input class="search-input" id="searchRR" placeholder="🔍 Cari nama murid..." oninput="filterRR()">

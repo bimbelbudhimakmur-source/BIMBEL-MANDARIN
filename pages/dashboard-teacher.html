@@ -588,23 +588,33 @@
     <!-- TAB: PENDAFTARAN ULANG (hanya jika diizinkan admin) -->
     <div id="tab-kenaikan" class="tab-content">
       <div class="page-title">PENGATURAN KENAIKAN</div>
-      <div class="page-sub">Arahkan murid kelasmu untuk semester depan. Murid <b>naik (升班)</b>: wajib diarahkan ke kelas jilid berikutnya yang sudah ada. Murid <b>tinggal kelas (留班)</b>: pindah ke kelas mana pun di list (semua jilid) atau tetap di kelas yang sama. Kalau kelas tujuan belum ada, minta <b>Admin membuat kelasnya dulu</b>.</div>
-      <div id="knSummary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"></div>
-      <div class="toolbar">
-        <input class="search-input" id="knSearch" placeholder="🔍 Cari nama murid..." oninput="renderKenaikan()">
-        <select class="filter-select" id="knMode" onchange="renderKenaikan()">
-          <option value="naik">Naik 升班 (perlu diarahkan)</option>
-          <option value="tinggal">Tinggal Kelas 留班 (perlu diarahkan)</option>
-          <option value="belum">Belum ditentukan</option>
-          <option value="all">Semua murid</option>
-        </select>
-        <select class="filter-select" id="knKelas" onchange="renderKenaikan()"><option value="">Semua Kelas Saya</option></select>
-      </div>
-      <div class="table-wrap">
-        <table class="table">
-          <thead><tr><th>No. Induk</th><th>Nama</th><th>Kelas Saat Ini</th><th>Penentuan 升/留</th><th>Arahkan ke</th></tr></thead>
-          <tbody id="tableKenaikan"><tr><td colspan="5" style="text-align:center;padding:40px;color:#6b7280">⏳ Memuat...</td></tr></tbody>
-        </table>
+      <div class="page-sub">Pindahkan murid kelasmu ke <b>kelas semester baru</b> yang sudah didaftarkan Admin. Centang beberapa murid sekaligus, pilih kelas tujuan, lalu klik Pindahkan. Murid <b>naik (升班)</b> ke kelas jilid berikutnya; murid <b>tinggal kelas (留班)</b> ke kelas mana pun di list.</div>
+      <div id="knLocked" style="display:none;text-align:center;padding:30px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412">🔒 Fitur ini belum dibuka oleh Admin. Dibuka setelah raport, penilaian, dan penggajian selesai.</div>
+      <div id="knContent">
+        <div id="knNoKelas" style="display:none;margin-bottom:12px;padding:12px;background:#fef3c7;border-radius:8px;color:#92400e;font-size:13px">Admin belum mendaftarkan kelas semester baru. Minta Admin membuat kelasnya dulu.</div>
+        <div id="knSummary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"></div>
+        <div class="toolbar">
+          <input class="search-input" id="knSearch" placeholder="🔍 Cari nama murid..." oninput="renderKenaikan()">
+          <select class="filter-select" id="knMode" onchange="knSel.clear();renderKenaikan()">
+            <option value="naik">Naik 升班 (perlu diarahkan)</option>
+            <option value="tinggal">Tinggal Kelas 留班 (perlu diarahkan)</option>
+            <option value="belum">Belum ditentukan</option>
+            <option value="all">Semua murid</option>
+          </select>
+          <select class="filter-select" id="knKelas" onchange="renderKenaikan()"><option value="">Semua Kelas Saya</option></select>
+        </div>
+        <div id="knBulkBar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fdf2f8;border:1px solid #f3d6e0;border-radius:10px;padding:10px 14px;margin-bottom:12px">
+          <b id="knCount">0 murid dipilih</b>
+          <select id="knTujuan" class="filter-select" style="min-width:260px" onchange="knUpdateBtn()"><option value="">-- Pilih murid dulu --</option></select>
+          <button class="btn btn-primary" id="knBtn" onclick="knPindahMassal()" disabled>➡️ Pindahkan</button>
+          <span id="knHint" style="font-size:12px;color:#b45309"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th style="width:36px"><input type="checkbox" id="knAll" onchange="knToggleAll(this)"></th><th>No. Induk</th><th>Nama</th><th>Kelas Saat Ini</th><th>Penentuan 升/留</th></tr></thead>
+            <tbody id="tableKenaikan"><tr><td colspan="5" style="text-align:center;padding:40px;color:#6b7280">⏳ Memuat...</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </div>
 
@@ -3619,16 +3629,23 @@ async function simpanCalNilai() {
 
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}
 // ============================================
-// PENGATURAN KENAIKAN (guru mengarahkan murid naik / tinggal)
+// PENGATURAN KENAIKAN (guru memindahkan murid massal ke kelas semester baru)
 // ============================================
-let knHantei = {}, knKelasAktif = [];
+let knHantei = {}, knKelasBaru = [], knRows = [], knSel = new Set();
 const KN_NAIK = '\u5347\u73ED', KN_TINGGAL = '\u7559\u73ED';
 function knJilid(j) { return (j === 0 || j === '0') ? 'TK' : j; }
 function knEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function knTipe(id) { const h = knHantei[id] || ''; return h === KN_NAIK ? 'naik' : h === KN_TINGGAL ? 'tinggal' : 'belum'; }
 
 async function loadKenaikan() {
   const body = document.getElementById('tableKenaikan');
   try {
+    await loadSysSettings();
+    const buka = !!sysSettings['kenaikan_dibuka'];
+    document.getElementById('knLocked').style.display = buka ? 'none' : '';
+    document.getElementById('knContent').style.display = buka ? '' : 'none';
+    if (!buka) return;
+
     await loadKelasSaya();
     const ids = [];
     kelasSaya.forEach(k => (k.enrollment || []).forEach(e => { if (e.is_active && e.siswa?.status) ids.push(e.siswa.id); }));
@@ -3641,15 +3658,17 @@ async function loadKenaikan() {
       (data || []).forEach(h => { if (!knHantei[h.siswa_id]) knHantei[h.siswa_id] = h.hantei; });
     }
     let q = db.from('kelas')
-      .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,program_id,menunggu_semester,periode_mulai_tahun,periode_mulai_semester,enrollment(is_active,siswa:siswa_id(status))')
-      .or('is_active.eq.true,menunggu_semester.eq.true').order('jilid').order('kode_kelas');
+      .select('id,kode_kelas,jilid,program_id,menunggu_semester,periode_mulai_tahun,periode_mulai_semester,enrollment(is_active,siswa:siswa_id(status))')
+      .eq('menunggu_semester', true).order('jilid').order('kode_kelas');
     if (guruData?.program_id) q = q.eq('program_id', guruData.program_id);
     const kr = await q;
     if (kr.error) throw new Error(kr.error.message);
-    knKelasAktif = kr.data || [];
+    knKelasBaru = kr.data || [];
+    document.getElementById('knNoKelas').style.display = knKelasBaru.length ? 'none' : '';
     const sel = document.getElementById('knKelas'), cur = sel.value;
     sel.innerHTML = '<option value="">Semua Kelas Saya</option>' + kelasSaya.map(k => '<option value="' + k.id + '">' + knEsc(k.kode_kelas) + '</option>').join('');
     sel.value = cur;
+    knSel.clear();
     renderKenaikan();
   } catch (e) {
     console.error('loadKenaikan:', e);
@@ -3657,97 +3676,145 @@ async function loadKenaikan() {
   }
 }
 
-function knTipe(siswaId) {
-  const h = knHantei[siswaId] || '';
-  return h === KN_NAIK ? 'naik' : h === KN_TINGGAL ? 'tinggal' : 'belum';
-}
-
 function renderKenaikan() {
   const body = document.getElementById('tableKenaikan');
   const q = (document.getElementById('knSearch').value || '').toLowerCase();
   const mode = document.getElementById('knMode').value;
   const kf = document.getElementById('knKelas').value;
-  const rows = [];
-  kelasSaya.forEach(k => (k.enrollment || []).forEach(e => {
-    if (e.is_active && e.siswa?.status) rows.push({ s: e.siswa, k });
-  }));
+  const all = [];
+  kelasSaya.forEach(k => (k.enrollment || []).forEach(e => { if (e.is_active && e.siswa?.status) all.push({ s: e.siswa, k }); }));
   const c = { naik: 0, tinggal: 0, belum: 0 };
-  rows.forEach(r => c[knTipe(r.s.id)]++);
+  all.forEach(r => c[knTipe(r.s.id)]++);
   const card = (bg, fg, n, l) => '<div style="background:' + bg + ';color:' + fg + ';border-radius:10px;padding:10px 16px;min-width:150px"><div style="font-size:22px;font-weight:700">' + n + '</div><div style="font-size:12px">' + l + '</div></div>';
   document.getElementById('knSummary').innerHTML =
-    card('#dcfce7', '#16a34a', c.naik, 'Naik 升班 · perlu diarahkan') +
-    card('#fee2e2', '#dc2626', c.tinggal, 'Tinggal 留班 · perlu diarahkan') +
+    card('#dcfce7', '#16a34a', c.naik, 'Naik 升班 · belum dipindah') +
+    card('#fee2e2', '#dc2626', c.tinggal, 'Tinggal 留班 · belum dipindah') +
     card('#f3f4f6', '#6b7280', c.belum, 'Belum ditentukan');
 
-  const list = rows.filter(r => {
+  knRows = all.filter(r => {
     if (kf && r.k.id !== kf) return false;
     const nm = ((r.s.nama_lengkap || '') + ' ' + (r.s.nama_mandarin || '')).toLowerCase();
     if (q && nm.indexOf(q) < 0) return false;
     return mode === 'all' || knTipe(r.s.id) === mode;
   }).sort((a, b) => (a.k.kode_kelas + a.s.nama_lengkap).localeCompare(b.k.kode_kelas + b.s.nama_lengkap));
 
-  if (!list.length) { body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:#6b7280">Tidak ada murid pada filter ini</td></tr>'; return; }
+  const valid = new Set(knRows.filter(r => knTipe(r.s.id) !== 'belum').map(r => r.s.id));
+  knSel.forEach(id => { if (!valid.has(id)) knSel.delete(id); });
 
-  body.innerHTML = list.map(r => {
+  if (!knRows.length) { body.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:#6b7280">Tidak ada murid pada filter ini</td></tr>'; knRefreshBar(); return; }
+  body.innerHTML = knRows.map(r => {
     const s = r.s, k = r.k, tipe = knTipe(s.id);
     const nm = s.nama_mandarin ? ' <span style="color:#9ca3af;font-size:12px">' + knEsc(s.nama_mandarin) + '</span>' : '';
-    let badge, aksi;
-    if (tipe === 'naik') badge = '<span style="display:inline-block;padding:3px 10px;border-radius:12px;background:#dcfce7;color:#16a34a;font-weight:700;font-size:13px">' + KN_NAIK + ' Naik</span>';
-    else if (tipe === 'tinggal') badge = '<span style="display:inline-block;padding:3px 10px;border-radius:12px;background:#fee2e2;color:#dc2626;font-weight:700;font-size:13px">' + KN_TINGGAL + ' Tinggal</span>';
-    else badge = '<span style="color:#9ca3af;font-size:12px">Belum ditentukan</span>';
-
-    if (tipe === 'belum') {
-      aksi = '<span style="font-size:12px;color:#9ca3af">Tentukan 升/留 dulu di menu Penilaian</span>';
-    } else {
-      const naik = tipe === 'naik';
-      const tujuan = knKelasAktif.filter(x => x.id !== k.id && (naik ? x.jilid === k.jilid + 1 : true));
-      let opts = '<option value="">' + (naik ? '\u27A1\uFE0F Arahkan ke kelas Jilid ' + knJilid(k.jilid + 1) + '...' : '\u27A1\uFE0F Pindah ke kelas...') + '</option>';
-      tujuan.forEach(x => {
-        const cnt = (x.enrollment || []).filter(e => e.is_active && e.siswa && e.siswa.status !== false).length;
-        opts += '<option value="' + x.id + '">' + knEsc(x.kode_kelas) + ' · Jilid ' + knJilid(x.jilid) + (x.menunggu_semester ? ' \uD83D\uDD52 Semester Baru ' + x.periode_mulai_tahun + ' Sem ' + x.periode_mulai_semester : '') + ' (' + cnt + ' murid)</option>';
-      });
-      aksi = '<div style="display:flex;flex-direction:column;gap:6px;min-width:200px">' +
-        (tujuan.length
-          ? '<select onchange="knPindah(\'' + s.id + '\',this)" style="font-size:12px;padding:4px 8px;border:1px solid #e5e7eb;border-radius:6px">' + opts + '</select>'
-          : '<div style="font-size:12px;color:#b45309;background:#fef3c7;border-radius:6px;padding:4px 8px">' + (naik ? 'Belum ada kelas Jilid ' + knJilid(k.jilid + 1) + '. Minta Admin membuat kelasnya dulu.' : 'Belum ada kelas tujuan. Minta Admin membuat kelasnya dulu.') + '</div>') +
-        (naik ? '' : '<div><button class="btn btn-secondary btn-sm" onclick="knTetap(\'' + s.id + '\')">\u2705 Tetap di kelas yang sama</button></div>') +
-        '</div>';
-    }
-    return '<tr><td style="font-family:monospace">' + knEsc(s.nomor_induk) + '</td>' +
+    const badge = tipe === 'naik' ? '<span style="display:inline-block;padding:3px 10px;border-radius:12px;background:#dcfce7;color:#16a34a;font-weight:700;font-size:13px">' + KN_NAIK + ' Naik</span>'
+      : tipe === 'tinggal' ? '<span style="display:inline-block;padding:3px 10px;border-radius:12px;background:#fee2e2;color:#dc2626;font-weight:700;font-size:13px">' + KN_TINGGAL + ' Tinggal</span>'
+      : '<span style="color:#9ca3af;font-size:12px">Belum ditentukan (isi di menu Penilaian)</span>';
+    const cb = tipe === 'belum' ? '' : '<input type="checkbox" ' + (knSel.has(s.id) ? 'checked ' : '') + 'onchange="knToggle(\'' + s.id + '\',this.checked)">';
+    return '<tr><td>' + cb + '</td><td style="font-family:monospace">' + knEsc(s.nomor_induk) + '</td>' +
       '<td><strong>' + knEsc(s.nama_lengkap) + '</strong>' + nm + '</td>' +
-      '<td style="font-family:monospace">' + knEsc(k.kode_kelas) + '</td>' +
-      '<td>' + badge + '</td><td>' + aksi + '</td></tr>';
+      '<td style="font-family:monospace">' + knEsc(k.kode_kelas) + ' <span style="color:#9ca3af;font-size:12px">Jilid ' + knJilid(k.jilid) + '</span></td>' +
+      '<td>' + badge + '</td></tr>';
   }).join('');
+  knRefreshBar();
 }
 
-async function knPindah(siswaId, selEl) {
-  const kelasId = selEl.value;
-  if (!kelasId) return;
-  const txt = selEl.options[selEl.selectedIndex].text;
-  const wait = txt.indexOf('\uD83D\uDD52') >= 0;
-  if (!confirm('Pindahkan murid ke kelas ' + txt + '?' + (wait ? '\n\n\uD83D\uDD52 Ini kelas SEMESTER BARU (belum aktif). Murid langsung keluar dari kelasmu dan akan muncul di kelas baru saat kelas itu aktif.' : ''))) { selEl.value = ''; return; }
-  try {
-    const up = await db.from('enrollment').update({ is_active: false, has_determination: true })
-      .eq('siswa_id', siswaId).eq('is_active', true);
-    if (up.error) throw new Error(up.error.message);
-    const ins = await db.from('enrollment').insert({ siswa_id: siswaId, kelas_id: kelasId, tahun_ajaran_id: tahunAjaranId, is_active: true });
-    if (ins.error) throw new Error(ins.error.message);
-    const cl = await db.from('penilaian_perilaku').update({ hantei: null }).eq('siswa_id', siswaId);
-    if (cl.error) console.warn('clear hantei:', cl.error.message);
-    alert('\u2705 Murid sudah diarahkan ke kelas ' + txt + '.');
-    await loadKenaikan();
-  } catch (e) { alert('Error: ' + e.message); selEl.value = ''; }
+function knToggle(id, on) { if (on) knSel.add(id); else knSel.delete(id); knRefreshBar(); }
+function knToggleAll(cb) {
+  knRows.forEach(r => { if (knTipe(r.s.id) !== 'belum') { if (cb.checked) knSel.add(r.s.id); else knSel.delete(r.s.id); } });
+  renderKenaikan();
 }
 
-async function knTetap(siswaId) {
-  let nama = '', kode = '';
-  kelasSaya.forEach(k => (k.enrollment || []).forEach(e => { if (e.siswa?.id === siswaId && e.is_active) { nama = e.siswa.nama_lengkap; kode = k.kode_kelas; } }));
-  if (!confirm('Murid ' + nama + ' TETAP di kelas ' + kode + '?\n\nMurid tidak dipindah. Penentuan tinggal kelas ditandai selesai.')) return;
+// Isi dropdown tujuan sesuai murid yang dicentang
+function knRefreshBar() {
+  const sel = document.getElementById('knTujuan'), hint = document.getElementById('knHint');
+  document.getElementById('knCount').textContent = knSel.size + ' murid dipilih';
+  const picked = knRows.filter(r => knSel.has(r.s.id));
+  const tipes = new Set(picked.map(r => knTipe(r.s.id)));
+  const jilids = new Set(picked.map(r => r.k.jilid));
+  const cur = sel.value;
+  let opts = '', msg = '';
+  if (!picked.length) { opts = '<option value="">-- Pilih murid dulu --</option>'; }
+  else if (tipes.size > 1) { opts = '<option value="">-- Pilih satu jenis saja --</option>'; msg = 'Jangan campur murid naik dan tinggal kelas dalam 1 kali pindah.'; }
+  else if (tipes.has('naik') && jilids.size > 1) { opts = '<option value="">-- Pilih jilid yang sama --</option>'; msg = 'Murid naik dari jilid berbeda harus dipindah terpisah.'; }
+  else {
+    const naik = tipes.has('naik'), j = [...jilids][0];
+    const list = knKelasBaru.filter(x => !naik || x.jilid === j + 1);
+    if (!list.length) {
+      opts = '<option value="">-- Belum ada kelas tujuan --</option>';
+      msg = naik ? 'Belum ada kelas semester baru Jilid ' + knJilid(j + 1) + '. Minta Admin membuat kelasnya dulu.' : 'Belum ada kelas semester baru. Minta Admin membuatnya dulu.';
+    } else {
+      opts = '<option value="">' + (naik ? '-- Pilih kelas Jilid ' + knJilid(j + 1) + ' --' : '-- Pilih kelas tujuan --') + '</option>' + list.map(x => {
+        const cnt = (x.enrollment || []).filter(e => e.is_active && e.siswa && e.siswa.status !== false).length;
+        return '<option value="' + x.id + '">' + knEsc(x.kode_kelas) + ' · Jilid ' + knJilid(x.jilid) + ' \uD83D\uDD52 ' + x.periode_mulai_tahun + ' Sem ' + x.periode_mulai_semester + ' (' + cnt + ' murid)</option>';
+      }).join('');
+    }
+  }
+  sel.innerHTML = opts;
+  if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  hint.textContent = msg;
+  knUpdateBtn();
+}
+function knUpdateBtn() {
+  document.getElementById('knBtn').disabled = !(knSel.size && document.getElementById('knTujuan').value);
+}
+
+async function knPindahMassal() {
+  const kelasId = document.getElementById('knTujuan').value;
+  const picked = knRows.filter(r => knSel.has(r.s.id));
+  if (!kelasId || !picked.length) return;
+  const sel = document.getElementById('knTujuan');
+  const txt = sel.options[sel.selectedIndex].text;
+  if (!confirm('Pindahkan ' + picked.length + ' murid ke kelas ' + txt + '?\n\nMurid langsung keluar dari kelasmu sekarang dan muncul di kelas baru saat kelas itu aktif. Pastikan iuran, raport, dan penilaian semester ini sudah selesai.')) return;
+  const btn = document.getElementById('knBtn'); btn.disabled = true; btn.textContent = 'Memproses...';
+  const ids = picked.map(r => r.s.id);
+  let oldRows = [];
   try {
-    const r = await db.from('penilaian_perilaku').update({ hantei: null }).eq('siswa_id', siswaId);
-    if (r.error) throw new Error(r.error.message);
+    // enrollment aktif lama (disimpan supaya bisa dikembalikan kalau gagal)
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await db.from('enrollment').select('id,siswa_id').in('siswa_id', ids.slice(i, i + 100)).eq('is_active', true);
+      if (r.error) throw new Error(r.error.message);
+      oldRows = oldRows.concat(r.data || []);
+    }
+    // enrollment lama di kelas tujuan (kalau ada, diaktifkan lagi, bukan insert baru)
+    let adaDiTujuan = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await db.from('enrollment').select('id,siswa_id').eq('kelas_id', kelasId).in('siswa_id', ids.slice(i, i + 100));
+      if (r.error) throw new Error(r.error.message);
+      adaDiTujuan = adaDiTujuan.concat(r.data || []);
+    }
+    const oldIds = oldRows.filter(o => !adaDiTujuan.some(a => a.id === o.id)).map(o => o.id);
+    for (let i = 0; i < oldIds.length; i += 100) {
+      const r = await db.from('enrollment').update({ is_active: false, has_determination: true }).in('id', oldIds.slice(i, i + 100));
+      if (r.error) throw new Error(r.error.message);
+    }
+    try {
+      const reuse = adaDiTujuan.map(a => a.id);
+      for (let i = 0; i < reuse.length; i += 100) {
+        const r = await db.from('enrollment').update({ is_active: true }).in('id', reuse.slice(i, i + 100));
+        if (r.error) throw new Error(r.error.message);
+      }
+      const sudah = new Set(adaDiTujuan.map(a => a.siswa_id));
+      const baru = ids.filter(id => !sudah.has(id)).map(id => ({ siswa_id: id, kelas_id: kelasId, tahun_ajaran_id: tahunAjaranId, is_active: true }));
+      for (let i = 0; i < baru.length; i += 100) {
+        const r = await db.from('enrollment').insert(baru.slice(i, i + 100));
+        if (r.error) throw new Error(r.error.message);
+      }
+    } catch (e2) {
+      // gagal -> kembalikan enrollment lama
+      for (let i = 0; i < oldIds.length; i += 100) await db.from('enrollment').update({ is_active: true }).in('id', oldIds.slice(i, i + 100));
+      throw e2;
+    }
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await db.from('penilaian_perilaku').update({ hantei: null }).in('siswa_id', ids.slice(i, i + 100));
+      if (r.error) console.warn('clear hantei:', r.error.message);
+    }
+    alert('\u2705 ' + ids.length + ' murid berhasil dipindahkan ke ' + txt + '.');
+    knSel.clear();
     await loadKenaikan();
-  } catch (e) { alert('Error: ' + e.message); }
+  } catch (e) {
+    console.error('knPindahMassal:', e);
+    alert('Gagal memindahkan: ' + e.message + '\n\nData lama dikembalikan. Coba lagi atau hubungi Admin.');
+  }
+  btn.textContent = '\u27A1\uFE0F Pindahkan'; knUpdateBtn();
 }
 </script>
 </body>
