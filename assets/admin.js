@@ -262,12 +262,18 @@ async function loadStats() {
 
     var cAktif, cBerhenti;
     if (activeProgramId) {
-      var { data: enrData } = await db.from('enrollment')
-        .select('siswa_id, siswa:siswa_id(status), kelas:kelas_id(program_id)')
-        .eq('is_active', true);
-      var scoped = (enrData||[]).filter(function(e){ return e.kelas && e.kelas.program_id === activeProgramId; });
-      cAktif = scoped.filter(function(e){ return e.siswa && e.siswa.status; }).length;
-      cBerhenti = scoped.filter(function(e){ return e.siswa && !e.siswa.status; }).length;
+      // per MURID: aktif = status aktif + punya kelas aktif di program ini;
+      // berhenti = murid nonaktif yang pernah di program ini (sama dengan tab Data Murid)
+      var sAll = [];
+      for (var from=0; ; from+=1000) {
+        var sr = await db.from('siswa').select('id,status,enrollment(is_active,kelas:kelas_id(program_id))').order('id').range(from, from+999);
+        if (sr.error) throw new Error(sr.error.message);
+        sAll = sAll.concat(sr.data||[]);
+        if (!sr.data || sr.data.length < 1000) break;
+      }
+      var progId = activeProgramId;
+      cAktif = sAll.filter(function(s){ return s.status && (s.enrollment||[]).some(function(e){ return e.is_active && e.kelas && e.kelas.program_id===progId; }); }).length;
+      cBerhenti = sAll.filter(function(s){ return !s.status && (s.enrollment||[]).some(function(e){ return e.kelas && e.kelas.program_id===progId; }); }).length;
     }
 
     var r = await Promise.all([
@@ -2039,7 +2045,7 @@ async function toggleDU(siswaId, field, el) {
 }
 
 function muridAktifKelasRR(k) {
-  return (k.enrollment || []).filter(function(e){ return e.is_active; });
+  return (k.enrollment || []).filter(function(e){ return e.is_active && e.siswa && e.siswa.status !== false; });
 }
 
 function kunciLevelRR(k) {
@@ -2622,7 +2628,7 @@ function renderMurid(list) {
   var showMandarin = isMandarinActive();
   var thMandarin = document.getElementById('thNamaMandarinMurid');
   if (thMandarin) thMandarin.style.display = showMandarin ? '' : 'none';
-  if(!list.length){tbody.innerHTML='<tr><td colspan="'+(showMandarin?7:6)+'" style="text-align:center;padding:40px;color:#6b7280">Belum ada murid</td></tr>';return;}
+  if(!list.length){tbody.innerHTML='<tr><td colspan="'+(showMandarin?8:7)+'" style="text-align:center;padding:40px;color:#6b7280">Belum ada murid</td></tr>';return;}
   var html='';
   for(var i=0;i<list.length;i++){
     var s=list[i];
@@ -2633,6 +2639,7 @@ function renderMurid(list) {
     if(!kelas && s.enrollment && s.enrollment.length){ for(var eq=s.enrollment.length-1;eq>=0;eq--){ if(s.enrollment[eq].kelas){ kelasLama=s.enrollment[eq].kelas; break; } } }
     html += '<tr>'
       +'<td><input type="checkbox" class="row-checkbox chk-murid" value="'+s.id+'" onchange="updateBulkMurid()"></td>'
+      +'<td style="color:#6b7280">'+(i+1)+'</td>'
       +'<td>'+s.nomor_induk+'</td>'
       +'<td><span class="table-link" onclick="showDetailMurid(\''+s.id+'\')">'+s.nama_lengkap+'</span></td>'
       +(showMandarin ? '<td style="color:#6b7280">'+(s.nama_mandarin||'—')+'</td>' : '')
@@ -2647,6 +2654,8 @@ function renderMurid(list) {
       +'<button class="btn btn-danger btn-sm" onclick="deleteMurid(\''+s.id+'\',\''+s.nama_lengkap.replace(/'/g,"'")+'\')">🗑️</button>'
       +'</td></tr>';
   }
+  var nAktif=list.filter(function(x){return x.status;}).length;
+  html += '<tr style="background:#fdf2f8;font-weight:700"><td colspan="'+(showMandarin?8:7)+'" style="padding:12px 16px">Total: '+list.length+' murid <span style="font-weight:400;color:#6b7280">('+nAktif+' aktif, '+(list.length-nAktif)+' nonaktif)</span></td></tr>';
   tbody.innerHTML=html;
 }
 
@@ -3103,14 +3112,16 @@ document.addEventListener('click', function(e) { if(e.target.classList.contains(
 async function loadGuruAdmin() {
   var tbody = document.getElementById('tableGuruAdmin');
   if (!tbody) return;
-  tbody.innerHTML = '<tr class="loading-row"><td colspan="6">⏳ Memuat...</td></tr>';
+  tbody.innerHTML = '<tr class="loading-row"><td colspan="7">⏳ Memuat...</td></tr>';
   var q = db.from('guru').select('*, kelas(id, is_active)').order('nomor_induk');
   if (activeProgramId) q = q.eq('program_id', activeProgramId);
   var { data } = await q;
-  if (!data || !data.length) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:32px;color:#6b7280">Belum ada data guru</td></tr>'; return; }
-  tbody.innerHTML = data.map(function(g) {
+  if (!data || !data.length) { tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px;color:#6b7280">Belum ada data guru</td></tr>'; return; }
+  var nGuruAktif = data.filter(function(g){return g.is_active;}).length;
+  tbody.innerHTML = data.map(function(g, gi) {
     var jmlKelas = (g.kelas||[]).filter(function(k){return k.is_active;}).length;
     return '<tr>'
+      +'<td style="color:#6b7280">'+(gi+1)+'</td>'
       +'<td>'+(g.nomor_induk||'—')+'</td>'
       +'<td><span style="font-family:monospace;font-weight:700;color:var(--pink)">'+g.kode_guru+'</span></td>'
       +'<td><strong>'+g.nama_lengkap+'</strong></td>'
@@ -3118,7 +3129,7 @@ async function loadGuruAdmin() {
       +'<td>'+jmlKelas+' kelas</td>'
       +'<td>'+(g.is_active?'<span class="badge badge-green">Aktif</span>':'<span class="badge badge-red">Nonaktif</span>')+'</td>'
       +'</tr>';
-  }).join('');
+  }).join('') + '<tr style="background:#fdf2f8;font-weight:700"><td colspan="7" style="padding:12px 16px">Total: '+data.length+' guru <span style="font-weight:400;color:#6b7280">('+nGuruAktif+' aktif)</span></td></tr>';
 }
 
 // ============================================
