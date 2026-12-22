@@ -623,6 +623,7 @@
       <div class="page-sub" id="duPeriodeInfo">Centang Biaya, Buku, dan Raport saat murid sudah melunasi biaya, menerima buku, dan mengembalikan raport</div>
       <div id="duLocked" style="display:none;text-align:center;padding:30px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412">🔒 Fitur ini belum dibuka oleh Admin.</div>
       <div id="duContent">
+        <div id="duBiaya" style="margin-bottom:16px"></div>
         <div class="toolbar">
           <input class="search-input" id="duSearch" placeholder="🔍 Cari nama murid..." oninput="renderDUGuru()">
           <select class="filter-select" id="duJilid" onchange="onDuJilidGuru()"><option value="">-- Pilih Jilid --</option></select>
@@ -914,6 +915,7 @@ async function initDaftarUlangGuru() {
   document.getElementById('duJilid').innerHTML = '<option value="">-- Pilih Jilid --</option>' +
     keys.map(k => `<option value="${k}"${k === cur ? ' selected' : ''}>${labelJilidDU(grup[k])}</option>`).join('');
   onDuJilidGuru(true);
+  renderDUBiaya();
 }
 
 function onDuJilidGuru(keep) {
@@ -978,6 +980,85 @@ function updateDUSummaryGuru() {
   document.getElementById('duSummary').innerHTML = card('Biaya lunas', c.biaya) + card('Buku diterima', c.buku) + card('Raport dikembalikan', c.raport);
 }
 
+// ============================================
+// BIAYA PENDAFTARAN ULANG + PROYEKSI (sesuai pengaturan Bendahara)
+// ============================================
+let duBiayaCfg = null, duBiayaSeq = 0;
+async function loadBiayaDUCfg() {
+  const cfg = { jilid: {}, tk: null, cal: {} };
+  try {
+    const [a, b, c] = await Promise.all([
+      db.from('pengaturan_biaya_daftar_ulang').select('*'),
+      db.from('pengaturan_biaya_daftar_ulang_tk').select('*').limit(1),
+      db.from('pengaturan_biaya_daftar_ulang_calistung').select('*')
+    ]);
+    (a.data || []).forEach(r => { cfg.jilid[r.jilid] = r; });
+    cfg.tk = (b.data || [])[0] || null;
+    (c.data || []).forEach(r => { cfg.cal[String(r.tingkat || '').replace(/\s/g, '').toLowerCase()] = r; });
+    cfg.error = a.error || b.error || null;
+  } catch (e) { cfg.error = e; }
+  duBiayaCfg = cfg;
+  return cfg;
+}
+function biayaDUKelas(k, cfg) {
+  let d = null;
+  if (k.jilid !== null && k.jilid !== undefined) d = (k.jilid === 0 || k.jilid === '0') ? cfg.tk : cfg.jilid[k.jilid];
+  else d = cfg.cal[String(k.nama_level || '').replace(/\s/g, '').toLowerCase()];
+  if (!d) return null;
+  const daftar = Number(d.biaya_daftar_ulang || 0), iuran = Number(d.iuran_bulanan || 0), kas = Number(d.kas || 0), buku = Number(d.biaya_buku || 0);
+  return { daftar, iuran, kas, buku, total: daftar + iuran + kas + buku };
+}
+async function renderDUBiaya() {
+  const box = document.getElementById('duBiaya');
+  if (!box) return;
+  const seq = ++duBiayaSeq;
+  const cfg = await loadBiayaDUCfg();
+  const p = duPengaturan;
+  // kumpulkan murid aktif per kelompok jilid
+  const grup = {};
+  const semuaId = [];
+  kelasSaya.forEach(k => {
+    const key = kunciJilidDU(k);
+    const g = grup[key] || (grup[key] = { k, murid: [] });
+    (k.enrollment || []).filter(e => e.is_active && e.siswa?.status).forEach(e => { g.murid.push(e.siswa.id); semuaId.push(e.siswa.id); });
+  });
+  const lunas = new Set();
+  for (let i = 0; i < semuaId.length; i += 100) {
+    const r = await db.from('daftar_ulang').select('siswa_id,biaya').eq('tahun', p.tahun).eq('semester', p.semester).eq('biaya', true).in('siswa_id', semuaId.slice(i, i + 100));
+    (r.data || []).forEach(x => lunas.add(x.siswa_id));
+  }
+  if (seq !== duBiayaSeq) return;
+  const rp = v => 'Rp ' + Number(v).toLocaleString('id-ID');
+  const keys = Object.keys(grup).sort((a, b) => (grup[a].k.jilid ?? 0) - (grup[b].k.jilid ?? 0));
+  let totProy = 0, totSudah = 0, totMurid = 0, adaBelum = false;
+  const rows = keys.map(key => {
+    const g = grup[key], b = biayaDUKelas(g.k, cfg), n = g.murid.length;
+    const sudahN = g.murid.filter(id => lunas.has(id)).length;
+    totMurid += n;
+    if (!b) { adaBelum = true; return `<tr><td><strong>${labelJilidDU(g.k)}</strong></td><td style="text-align:center">${n}</td><td colspan="6" style="color:#b45309">Biaya belum diatur Bendahara</td></tr>`; }
+    const proy = n * b.total, sudah = sudahN * b.total;
+    totProy += proy; totSudah += sudah;
+    return `<tr><td><strong>${labelJilidDU(g.k)}</strong></td><td style="text-align:center">${n}</td>
+      <td>${rp(b.daftar)}</td><td>${rp(b.iuran)}</td><td>${rp(b.kas)}</td><td>${rp(b.buku)}</td>
+      <td style="font-weight:600">${rp(b.total)}</td>
+      <td style="font-weight:700;color:#1d4ed8">${rp(proy)}</td>
+      <td style="color:#16a34a">${rp(sudah)} <span style="color:#9ca3af;font-size:12px">(${sudahN}/${n})</span></td></tr>`;
+  }).join('');
+  if (!keys.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div style="background:#fff;border:1px solid #f3d6e0;border-radius:12px;padding:14px 16px">
+    <div style="font-weight:700;margin-bottom:4px">💰 Biaya Pendaftaran Ulang & Proyeksi — Sem ${p.semester} ${p.tahun}</div>
+    <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Nominal diatur Bendahara per jilid. Total per murid = Daftar Ulang + Iuran bulan pertama + Kas + Buku. Proyeksi = jumlah murid aktif × total.</div>
+    ${cfg.error ? '<div style="color:#dc2626;font-size:12px;margin-bottom:8px">Gagal memuat sebagian pengaturan biaya: ' + (cfg.error.message || cfg.error) + '</div>' : ''}
+    <div style="overflow-x:auto"><table class="table">
+      <thead><tr><th>Jilid</th><th style="text-align:center">Murid</th><th>Daftar Ulang</th><th>Iuran/Bulan</th><th>Kas</th><th>Buku</th><th>Total/Murid</th><th>Proyeksi</th><th>Sudah (Biaya ✔)</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr style="background:#fdf2f8;font-weight:700"><td>TOTAL</td><td style="text-align:center">${totMurid}</td><td colspan="4"></td><td></td>
+        <td style="color:#1d4ed8">${rp(totProy)}</td><td style="color:#16a34a">${rp(totSudah)}</td></tr></tfoot>
+    </table></div>
+    <div style="margin-top:8px;font-size:13px">Seharusnya terkumpul <b style="color:#1d4ed8">${rp(totProy)}</b> · sudah <b style="color:#16a34a">${rp(totSudah)}</b> · <b style="color:#dc2626">kurang ${rp(Math.max(totProy - totSudah, 0))}</b>${adaBelum ? ' <span style="color:#b45309">(belum termasuk jilid yang biayanya belum diatur)</span>' : ''}</div>
+  </div>`;
+}
+
 async function toggleDUGuru(siswaId, field, el) {
   const val = el.checked;
   try {
@@ -991,6 +1072,7 @@ async function toggleDUGuru(siswaId, field, el) {
     duMap[siswaId] = duMap[siswaId] || { biaya: false, buku: false, raport: false };
     duMap[siswaId][field] = val;
     updateDUSummaryGuru();
+    if (field === 'biaya') renderDUBiaya();
   } catch (e) {
     el.checked = !val;
     alert('Gagal menyimpan: ' + e.message);
@@ -1096,12 +1178,16 @@ async function loadStats() {
   let muridAktif = 0, muridNonaktif = 0;
   for (const kid of kelasIds) {
     const { data: enr } = await db.from('enrollment')
-      .select('siswa:siswa_id(status)')
-      .eq('kelas_id', kid).eq('is_active', true);
+      .select('siswa_id, is_active, has_determination, siswa:siswa_id(status)')
+      .eq('kelas_id', kid);
+    // dihitung per MURID (bukan per baris enrollment): aktif = enrollment aktif & murid aktif;
+    // nonaktif = murid nonaktif yang tercatat di kelas ini (bukan yang pindah kelas)
+    const aktifSet = new Set(), nonaktifSet = new Set();
     (enr || []).forEach(e => {
-      if (e.siswa?.status === false) muridNonaktif++;
-      else muridAktif++;
+      if (e.siswa?.status === false) { if (!e.has_determination) nonaktifSet.add(e.siswa_id); }
+      else if (e.is_active) aktifSet.add(e.siswa_id);
     });
+    muridAktif += aktifSet.size; muridNonaktif += nonaktifSet.size;
   }
   const totalMurid = muridAktif + muridNonaktif;
 

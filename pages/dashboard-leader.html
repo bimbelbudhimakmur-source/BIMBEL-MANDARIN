@@ -248,8 +248,8 @@
       </div>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th>No. Induk</th><th>Nama Indonesia</th><th id="thNamaMandarinMuridL">Nama Mandarin</th><th>Kelas</th><th id="thJilidMuridL">Jilid</th><th>Status</th></tr></thead>
-          <tbody id="tableMuridL"><tr class="loading-row"><td colspan="6">⏳ Memuat...</td></tr></tbody>
+          <thead><tr><th>No.</th><th>No. Induk</th><th>Nama Indonesia</th><th id="thNamaMandarinMuridL">Nama Mandarin</th><th>Kelas</th><th id="thJilidMuridL">Jilid</th><th>Status</th></tr></thead>
+          <tbody id="tableMuridL"><tr class="loading-row"><td colspan="7">⏳ Memuat...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -274,8 +274,8 @@
       </div>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th><input type="checkbox" id="checkAllGuruL" onchange="toggleAllGuruL(this)"></th><th>No. Induk</th><th>Kode</th><th>Nama</th><th>Program</th><th>Status</th><th>Aksi</th></tr></thead>
-          <tbody id="tableGuruL"><tr class="loading-row"><td colspan="6">⏳ Memuat...</td></tr></tbody>
+          <thead><tr><th><input type="checkbox" id="checkAllGuruL" onchange="toggleAllGuruL(this)"></th><th>No.</th><th>No. Induk</th><th>Kode</th><th>Nama</th><th>Program</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody id="tableGuruL"><tr class="loading-row"><td colspan="8">⏳ Memuat...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1632,12 +1632,12 @@ async function loadDashboard() {
 
   let cMuridAktif, cMuridTotal;
   if (activeProgramId) {
-    const { data: enrData } = await db.from('enrollment')
-      .select('siswa_id, siswa:siswa_id(status), kelas:kelas_id(program_id)')
-      .eq('is_active', true);
-    const scoped = (enrData||[]).filter(e => e.kelas?.program_id === activeProgramId);
-    cMuridTotal = scoped.length;
-    cMuridAktif = scoped.filter(e => e.siswa?.status).length;
+    // per MURID (bukan per baris enrollment): aktif = status aktif + punya kelas aktif di program ini;
+    // total = aktif + nonaktif yang pernah di program ini (sama dengan tab Data Murid)
+    const sAll = await fetchAllRows(() => db.from('siswa').select('id,status,enrollment(is_active,kelas:kelas_id(program_id))'));
+    const inProg = (s) => (s.enrollment||[]).some(e => e.kelas?.program_id === activeProgramId);
+    cMuridAktif = sAll.filter(s => s.status && (s.enrollment||[]).some(e => e.is_active && e.kelas?.program_id === activeProgramId)).length;
+    cMuridTotal = cMuridAktif + sAll.filter(s => !s.status && inProg(s)).length;
   } else {
     const plIdsC = await getPlacementWaitingIds();
     const notPlC = q => plIdsC.length ? q.not('id','in','('+plIdsC.join(',')+')') : q;
@@ -1851,7 +1851,7 @@ async function getPlacementWaitingIds() {
 
 
 async function loadMuridLeader() {
-  document.getElementById('tableMuridL').innerHTML = '<tr class="loading-row"><td colspan="6">⏳ Memuat...</td></tr>';
+  document.getElementById('tableMuridL').innerHTML = '<tr class="loading-row"><td colspan="7">⏳ Memuat...</td></tr>';
   const { data } = await db.from('siswa').select('*, enrollment(id,is_active,kelas:kelas_id(kode_kelas,jilid,nama_level,program_id))').order('nomor_induk');
   const plIdsL = await getPlacementWaitingIds();
   let list = (data || []).filter(s => !plIdsL.includes(s.id));
@@ -1872,18 +1872,19 @@ function renderMuridLeader(list) {
   const thJ = document.getElementById('thJilidMuridL');
   if (thM) thM.style.display = isMandarin ? '' : 'none';
   if (thJ) thJ.textContent = isMandarin ? 'Jilid' : 'Tingkat';
-  if (!list.length) { tbody.innerHTML = `<tr><td colspan="${isMandarin?6:5}" style="text-align:center;padding:32px;color:#6b7280">Tidak ada data</td></tr>`; return; }
-  tbody.innerHTML = list.map(s => {
+  if (!list.length) { tbody.innerHTML = `<tr><td colspan="${isMandarin?7:6}" style="text-align:center;padding:32px;color:#6b7280">Tidak ada data</td></tr>`; return; }
+  const nAktifL = list.filter(x => x.status).length;
+  tbody.innerHTML = list.map((s, idx) => {
     const ae = Array.isArray(s.enrollment) ? s.enrollment.find(e => e.is_active) : null;
     const kelas = ae?.kelas;
     return `<tr>
-      <td>${s.nomor_induk}</td><td><strong>${s.nama_lengkap}</strong></td>
+      <td style="color:#6b7280">${idx+1}</td><td>${s.nomor_induk}</td><td><strong>${s.nama_lengkap}</strong></td>
       ${isMandarin ? `<td>${s.nama_mandarin||'—'}</td>` : ''}
       <td style="font-family:monospace">${kelas?.kode_kelas||'—'}</td>
       <td>${kelas ? kelasLevelLabel(kelas) : '—'}</td>
       <td>${s.status ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-red">Nonaktif</span>'}</td>
     </tr>`;
-  }).join('');
+  }).join('') + `<tr style="background:#fdf2f8;font-weight:700"><td colspan="${isMandarin?7:6}" style="padding:12px 16px">Total: ${list.length} murid <span style="font-weight:400;color:#6b7280">(${nAktifL} aktif, ${list.length-nAktifL} nonaktif)</span></td></tr>`;
 }
 
 function filterMuridLeader() {
@@ -1924,9 +1925,11 @@ async function loadGuruLeader() {
 
 function renderGuruLeader(list) {
   const tbody = document.getElementById('tableGuruL');
-  if (!list.length) { tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:40px;color:#6b7280">Belum ada data guru</td></tr>'; return; }
-  tbody.innerHTML = list.map(g => `<tr>
+  if (!list.length) { tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:#6b7280">Belum ada data guru</td></tr>'; return; }
+  const nGuruAktifL = list.filter(x => x.is_active).length;
+  tbody.innerHTML = list.map((g, gi) => `<tr>
     <td><input type="checkbox" class="chk-guru-l" value="${g.id}" onchange="updateBulkGuruL()"></td>
+    <td style="color:#6b7280">${gi+1}</td>
     <td>${g.nomor_induk||'—'}</td>
     <td><span style="font-family:monospace;font-weight:700;color:var(--red)">${g.kode_guru}</span></td>
     <td><span style="cursor:pointer;color:var(--red)" onclick="showDetailGuruL('${g.id}')">${g.nama_lengkap}</span></td>
@@ -1938,7 +1941,7 @@ function renderGuruLeader(list) {
       <button class="btn btn-secondary btn-sm" onclick="openEditGuruL('${g.id}')">✏️</button>
       <button class="btn btn-danger btn-sm" onclick="deleteGuruL('${g.id}','${g.nama_lengkap.replace(/'/g,"\'")}')">🗑️</button>
     </td>
-  </tr>`).join('');
+  </tr>`).join('') + `<tr style="background:#fdf2f8;font-weight:700"><td colspan="8" style="padding:12px 16px">Total: ${list.length} guru <span style="font-weight:400;color:#6b7280">(${nGuruAktifL} aktif)</span></td></tr>`;
 }
 
 async function updateStatusGuruL(id, active) {

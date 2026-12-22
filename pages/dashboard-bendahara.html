@@ -2486,7 +2486,7 @@ async function loadKelasB() {
   if (thJ) thJ.textContent = isMandarin ? 'Jilid' : 'Tingkat';
   const jilid = jilidFilterEl.value;
   const tingkat = tingkatFilterEl.value;
-  let q = db.from('kelas').select('*, guru:guru_id(nama_lengkap), enrollment(id,is_active)').order('kode_kelas');
+  let q = db.from('kelas').select('*, guru:guru_id(nama_lengkap), enrollment(id,is_active,siswa:siswa_id(status))').order('kode_kelas');
   if (activeProgramId) q = q.eq('program_id', activeProgramId);
   if (isMandarin && jilid !== '') q = q.eq('jilid', parseInt(jilid));
   if (!isMandarin && tingkat) q = q.like('nama_level', tingkat+'%');
@@ -2494,7 +2494,7 @@ async function loadKelasB() {
   if (error) { tbody.innerHTML = `<tr><td colspan="6" style="color:var(--pink)">Error: ${error.message}</td></tr>`; return; }
   if (!data || !data.length) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--text-2)">Tidak ada data kelas</td></tr>'; return; }
   tbody.innerHTML = data.map(k => {
-    const cnt = k.enrollment ? k.enrollment.filter(e => e.is_active).length : 0;
+    const cnt = k.enrollment ? k.enrollment.filter(e => e.is_active && e.siswa && e.siswa.status !== false).length : 0;
     const hari = k.hari_belajar === '135' ? 'Sen·Rab·Jum' : k.hari_belajar === '246' ? 'Sel·Kam·Sab' : (k.hari_belajar || '—');
     const jam  = k.sesi === 'sore' ? '16:00–17:45' : k.sesi === 'malam' ? '18:00–19:45' : (k.sesi || '');
     const statusBadge = k.is_active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-red">Nonaktif</span>';
