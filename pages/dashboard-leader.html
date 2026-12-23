@@ -97,6 +97,9 @@
     <div class="sidebar-item" data-tab="pengaturan-sistem">
       <span class="sidebar-icon">🔧</span><span>Pengaturan Sistem</span>
     </div>
+    <div class="sidebar-item" data-tab="tema">
+      <span class="sidebar-icon">🎨</span><span>Tema & Backsound</span>
+    </div>
     <div class="sidebar-section">Akademik & Analitik</div>
     <div class="sidebar-item" data-tab="ringkasan-nilai">
       <span class="sidebar-icon">📚</span><span>Ringkasan Nilai Murid</span>
@@ -492,6 +495,41 @@
     </div>
 
     <!-- TAB: PENGATURAN SISTEM -->
+    <div id="tab-tema" class="tab-content">
+      <div class="page-title">Tema & Backsound</div>
+      <div class="page-sub">Tampilan dan musik latar untuk semua akun (admin, guru, bendahara, orang tua). Hanya Leader yang bisa mengatur.</div>
+
+      <div class="form-section" style="margin-top:16px">
+        <div style="font-weight:700;margin-bottom:10px">🎨 Pilih Tema</div>
+        <div id="temaGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px"></div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="temaEfek" onchange="simpanTemaEfek(this.checked)"> Tampilkan efek animasi (salju, kelopak, daun, dll). Matikan kalau ada perangkat yang lambat.
+        </label>
+      </div>
+
+      <div class="form-section" style="margin-top:16px">
+        <div style="font-weight:700;margin-bottom:10px">🎵 Backsound</div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;font-weight:600">
+          <input type="checkbox" id="bgmAktif" onchange="simpanBgmAktif(this.checked)"> Putar backsound di semua akun
+        </label>
+        <div style="margin:12px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span style="font-size:13px">Volume</span>
+          <input type="range" id="bgmVolume" min="0" max="100" step="5" value="40" style="width:200px" oninput="document.getElementById('bgmVolLbl').textContent=this.value+'%'" onchange="simpanBgmVolume(this.value)">
+          <b id="bgmVolLbl">40%</b>
+        </div>
+        <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Pengguna bisa mematikan sendiri lewat tombol 🔊 di pojok kiri bawah. Browser hanya mulai memutar setelah pengguna menyentuh/mengklik halaman sekali.</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+          <input type="file" id="bgmFile" accept="audio/*" style="display:none" onchange="uploadBacksound(this)">
+          <button class="btn btn-primary" onclick="document.getElementById('bgmFile').click()">⬆️ Upload Lagu (MP3/M4A/OGG, maks 15 MB)</button>
+          <span id="bgmStatus" style="font-size:13px;color:#6b7280"></span>
+        </div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Lagu</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody id="bgmList"><tr><td colspan="3" style="text-align:center;padding:24px;color:#6b7280">⏳ Memuat...</td></tr></tbody>
+        </table></div>
+      </div>
+    </div>
+
     <div id="tab-pengaturan-sistem" class="tab-content">
       <div class="page-title">Pengaturan Sistem</div>
       <div class="page-sub">Kelola akses fitur dan aktivasi kegiatan khusus</div>
@@ -1032,6 +1070,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 <script src="../assets/supabase-client.js"></script>
+<script src="../assets/tema.js"></script>
 <script src="../assets/notifikasi.js"></script>
 <script src="../assets/ortu_log.js"></script>
 <script src="../assets/kelengkapan.js"></script>
@@ -1104,6 +1143,7 @@ function switchTab(tab) {
   if (tab === 'pengaturan-biaya') loadSettingBiaya();
   if (tab === 'kaldik')           loadKaldikReadOnly();
   if (tab === 'pengaturan-sistem') { loadPengaturanSistem(); }
+  if (tab === 'tema')             { initTemaLeader(); }
   if (tab === 'program-khusus')    { loadProgramEvents(); }
   if (tab === 'kelola-user')      loadUsers();
   if (tab === 'kelola-program')   loadProgram();
@@ -3694,6 +3734,119 @@ async function lihatHasilEvent(id) {
   </div>
 </div>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}</script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}
+// ============================================
+// TEMA & BACKSOUND (khusus Leader)
+// ============================================
+let bgmPreview = null, bgmPreviewName = '';
+async function simpanSettingTema(key, value) {
+  const { error } = await db.from('system_settings').upsert({ key, value: String(value), updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) { alert('❌ Gagal menyimpan: ' + error.message + '\n\n(Sudah menjalankan tema_backsound.sql?)'); return false; }
+  return true;
+}
+async function initTemaLeader() {
+  await BMMTema.refresh();
+  renderTemaGrid();
+  const c = BMMTema.config;
+  document.getElementById('temaEfek').checked = c.tema_efek !== 'false';
+  document.getElementById('bgmAktif').checked = c.backsound_aktif === 'true';
+  const vol = isNaN(parseInt(c.backsound_volume, 10)) ? 40 : parseInt(c.backsound_volume, 10);
+  document.getElementById('bgmVolume').value = vol;
+  document.getElementById('bgmVolLbl').textContent = vol + '%';
+  loadDaftarBacksound();
+}
+function renderTemaGrid() {
+  const aktif = BMMTema.config.tema_aktif || 'none';
+  document.getElementById('temaGrid').innerHTML = Object.keys(BMMTema.TEMA).map(k => {
+    const t = BMMTema.TEMA[k], on = k === aktif;
+    return '<div onclick="pilihTema(\'' + k + '\')" style="cursor:pointer;border:2px solid ' + (on ? '#16a34a' : '#e5e7eb') + ';border-radius:12px;padding:12px;background:' + (on ? '#f0fdf4' : '#fff') + '">' +
+      '<div style="font-size:26px">' + t.emoji + '</div>' +
+      '<div style="font-weight:700;margin:4px 0 8px">' + t.label + '</div>' +
+      '<div style="display:flex;gap:4px">' + t.swatch.map(c => '<span style="width:26px;height:16px;border-radius:4px;border:1px solid #0001;background:' + c + '"></span>').join('') + '</div>' +
+      (on ? '<div style="margin-top:8px;font-size:12px;color:#16a34a;font-weight:700">✅ Sedang dipakai</div>' : '') + '</div>';
+  }).join('');
+}
+async function pilihTema(k) {
+  if (!(await simpanSettingTema('tema_aktif', k))) return;
+  BMMTema.apply({ tema_aktif: k });
+  renderTemaGrid();
+}
+async function simpanTemaEfek(on) {
+  if (!(await simpanSettingTema('tema_efek', on))) { document.getElementById('temaEfek').checked = !on; return; }
+  BMMTema.apply({ tema_efek: String(on) });
+}
+async function simpanBgmAktif(on) {
+  if (on && !BMMTema.config.backsound_url) { alert('Pilih / upload lagunya dulu, lalu klik "Jadikan Backsound".'); document.getElementById('bgmAktif').checked = false; return; }
+  if (!(await simpanSettingTema('backsound_aktif', on))) { document.getElementById('bgmAktif').checked = !on; return; }
+  BMMTema.apply({ backsound_aktif: String(on) });
+}
+async function simpanBgmVolume(v) {
+  if (await simpanSettingTema('backsound_volume', v)) BMMTema.apply({ backsound_volume: String(v) });
+}
+function namaLaguDariFile(n) { return n.replace(/^\d+_/, '').replace(/\.[^.]+$/, '').replace(/_/g, ' '); }
+async function loadDaftarBacksound() {
+  const body = document.getElementById('bgmList');
+  const r = await db.storage.from('backsound').list('', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } });
+  if (r.error) { body.innerHTML = '<tr><td colspan="3" style="color:#dc2626;padding:16px">Gagal memuat: ' + r.error.message + ' (jalankan tema_backsound.sql)</td></tr>'; return; }
+  const files = (r.data || []).filter(f => f.name && f.name !== '.emptyFolderPlaceholder');
+  if (!files.length) { body.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:24px;color:#6b7280">Belum ada lagu. Klik Upload Lagu.</td></tr>'; return; }
+  const aktifUrl = BMMTema.config.backsound_url || '';
+  body.innerHTML = files.map(f => {
+    const url = db.storage.from('backsound').getPublicUrl(f.name).data.publicUrl;
+    const on = url === aktifUrl;
+    const mb = f.metadata && f.metadata.size ? ' <span style="color:#9ca3af;font-size:12px">(' + (f.metadata.size / 1048576).toFixed(1) + ' MB)</span>' : '';
+    return '<tr><td><strong>' + namaLaguDariFile(f.name).replace(/[<>&]/g, '') + '</strong>' + mb + '</td>' +
+      '<td>' + (on ? '<span class="badge badge-green">Dipakai</span>' : '<span style="color:#9ca3af">—</span>') + '</td>' +
+      '<td style="display:flex;gap:6px;flex-wrap:wrap">' +
+      '<button class="btn btn-secondary btn-sm" onclick="previewBacksound(\'' + encodeURIComponent(f.name) + '\')">▶ Coba</button>' +
+      (on ? '' : '<button class="btn btn-primary btn-sm" onclick="jadikanBacksound(\'' + encodeURIComponent(f.name) + '\')">Jadikan Backsound</button>') +
+      '<button class="btn btn-danger btn-sm" onclick="hapusBacksound(\'' + encodeURIComponent(f.name) + '\')">🗑️</button></td></tr>';
+  }).join('');
+}
+function previewBacksound(enc) {
+  const name = decodeURIComponent(enc);
+  if (bgmPreview) { bgmPreview.pause(); const same = bgmPreviewName === name; bgmPreview = null; bgmPreviewName = ''; if (same) return; }
+  bgmPreview = new Audio(db.storage.from('backsound').getPublicUrl(name).data.publicUrl);
+  bgmPreviewName = name;
+  bgmPreview.play().catch(e => alert('Tidak bisa memutar: ' + e.message));
+}
+async function jadikanBacksound(enc) {
+  const name = decodeURIComponent(enc);
+  const url = db.storage.from('backsound').getPublicUrl(name).data.publicUrl;
+  if (!(await simpanSettingTema('backsound_url', url))) return;
+  await simpanSettingTema('backsound_nama', namaLaguDariFile(name));
+  await simpanSettingTema('backsound_aktif', true);
+  BMMTema.apply({ backsound_url: url, backsound_nama: namaLaguDariFile(name), backsound_aktif: 'true' });
+  document.getElementById('bgmAktif').checked = true;
+  loadDaftarBacksound();
+}
+async function hapusBacksound(enc) {
+  const name = decodeURIComponent(enc);
+  if (!confirm('Hapus lagu "' + namaLaguDariFile(name) + '"?')) return;
+  const url = db.storage.from('backsound').getPublicUrl(name).data.publicUrl;
+  const r = await db.storage.from('backsound').remove([name]);
+  if (r.error) { alert('Gagal menghapus: ' + r.error.message); return; }
+  if (url === (BMMTema.config.backsound_url || '')) {
+    await simpanSettingTema('backsound_aktif', false); await simpanSettingTema('backsound_url', '');
+    BMMTema.apply({ backsound_aktif: 'false', backsound_url: '' });
+    document.getElementById('bgmAktif').checked = false;
+  }
+  loadDaftarBacksound();
+}
+async function uploadBacksound(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  const st = document.getElementById('bgmStatus');
+  if (!/^audio\//.test(f.type)) { alert('File harus berupa audio (MP3, M4A, OGG, WAV).'); return; }
+  if (f.size > 15 * 1024 * 1024) { alert('Ukuran file maksimal 15 MB. Kecilkan dulu (mis. jadikan MP3 128 kbps).'); return; }
+  st.textContent = '⏳ Mengupload ' + f.name + '...';
+  const path = Date.now() + '_' + f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const r = await db.storage.from('backsound').upload(path, f, { contentType: f.type, cacheControl: '3600', upsert: false });
+  if (r.error) { st.textContent = ''; alert('❌ Gagal upload: ' + r.error.message + '\n\n(Sudah menjalankan tema_backsound.sql?)'); return; }
+  st.textContent = '✅ Terupload. Klik "Jadikan Backsound" untuk memakainya.';
+  loadDaftarBacksound();
+}
+</script>
 </body>
 </html>
