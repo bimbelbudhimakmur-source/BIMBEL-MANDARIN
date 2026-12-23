@@ -718,6 +718,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../assets/supabase-client.js"></script>
+<script src="../assets/tagihan.js"></script>
 <script src="../assets/tema.js"></script>
 <script src="../assets/notifikasi.js"></script>
 <script>
@@ -1068,8 +1069,16 @@ async function toggleDUGuru(siswaId, field, el) {
     if (!duUserId) { const { data: { user } } = await db.auth.getUser(); duUserId = user?.id || null; }
     const row = { siswa_id: siswaId, tahun: p.tahun, semester: p.semester, updated_by: duUserId, updated_at: new Date().toISOString() };
     row[field] = val;
+    if (field === 'biaya' && !val) {
+      const hs = await Tagihan.sinkronBiayaDU(siswaId, false, p);
+      if (hs === 'lunas') { el.checked = true; alert('Biaya ini sudah DITERIMA Bendahara, jadi tidak bisa dilepas dari sini. Minta Bendahara melakukan Batal Lunas.'); return; }
+    }
     const { error } = await db.from('daftar_ulang').upsert(row, { onConflict: 'siswa_id,tahun,semester' });
     if (error) throw new Error(error.message);
+    if (field === 'biaya' && val) {
+      try { await Tagihan.sinkronBiayaDU(siswaId, true, p); }
+      catch (e2) { await db.from('daftar_ulang').upsert({ siswa_id: siswaId, tahun: p.tahun, semester: p.semester, biaya: false }, { onConflict: 'siswa_id,tahun,semester' }); throw new Error('Tagihan tidak terbit: ' + e2.message); }
+    }
     duMap[siswaId] = duMap[siswaId] || { biaya: false, buku: false, raport: false };
     duMap[siswaId][field] = val;
     updateDUSummaryGuru();
