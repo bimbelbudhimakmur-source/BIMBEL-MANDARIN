@@ -21,7 +21,7 @@
       vars: { '--pink': '#C62828', '--pink-dark': '#7F1D1D', '--pink-light': '#FDECEA', '--pink-mid': '#E53935',
               '--gold': '#C9A227', '--gold-dark': '#8F7312', '--gold-light': '#FFF9E0', '--gold-bright': '#F4D35E',
               '--dark': '#0E2A1B', '--dark-2': '#173D28', '--border': '#D9E7D6', '--bg': '#F6FBF5', '--text-2': '#4C6A55' },
-      fx: { chars: ['❄', '❅', '❆'], color: '#8FBFE3', count: 38, size: [12, 24], speed: [0.5, 1.4], dir: 1 },
+      fx: { chars: ['🎄', '🎁', '⭐', '🔔', '🎅', '🍬'], color: '#C62828', count: 22, size: [18, 30], speed: [0.6, 1.4], dir: 1 },
       deco: 'lights',
       swatch: ['#C62828', '#2E7D32', '#0E2A1B', '#F6FBF5']
     },
@@ -66,8 +66,8 @@
       vars: { '--pink': '#1E6FBF', '--pink-dark': '#0F4380', '--pink-light': '#E6F1FB', '--pink-mid': '#3D8FDB',
               '--gold': '#6FA8DC', '--gold-dark': '#3F78AE', '--gold-light': '#EEF5FC', '--gold-bright': '#A9CDEE',
               '--dark': '#0D2438', '--dark-2': '#16364F', '--border': '#D3E2F0', '--bg': '#F3F8FC', '--text-2': '#4D6980' },
-      fx: { chars: ['❄', '❅', '❆', '✦'], color: '#9EC5E8', count: 46, size: [10, 22], speed: [0.3, 1.0], dir: 1 },
-      deco: null,
+      fx: { chars: ['❄', '❅', '❆', '✦'], color: '#7FB2E5', count: 60, size: [10, 26], speed: [0.3, 1.0], dir: 1 },
+      deco: 'frost',
       swatch: ['#1E6FBF', '#A9CDEE', '#0D2438', '#F3F8FC']
     }
   };
@@ -94,6 +94,7 @@
       '.bmm-lantern{position:fixed;top:0;font-size:46px;transform-origin:50% 0;animation:bmmSway 3.4s ease-in-out infinite alternate;line-height:1}' +
       '.bmm-lantern::before{content:"";position:absolute;left:50%;top:-30px;width:2px;height:30px;background:#C8102E}' +
       '@keyframes bmmSway{from{transform:rotate(-6deg)}to{transform:rotate(6deg)}}' +
+      '.bmm-frost{position:fixed;left:0;top:0;width:100%;height:100vh;box-shadow:inset 0 0 90px 10px rgba(170,205,240,.55),inset 0 0 220px rgba(210,230,250,.35)}' +
       '.bmm-sun{position:fixed;right:-60px;top:-60px;width:180px;height:180px;border-radius:50%;' +
         'background:radial-gradient(circle,rgba(255,213,79,.85) 0 30%,rgba(255,213,79,.0) 70%);animation:bmmPulse 4s ease-in-out infinite alternate}' +
       '@keyframes bmmPulse{from{transform:scale(1)}to{transform:scale(1.12)}}' +
@@ -122,6 +123,7 @@
     if (t.deco === 'lights') decoEl.innerHTML = '<div class="bmm-lights"></div>';
     else if (t.deco === 'lanterns') decoEl.innerHTML =
       '<div class="bmm-lantern" style="left:14px;margin-top:30px">🏮</div><div class="bmm-lantern" style="right:14px;margin-top:30px;animation-delay:-1.7s">🏮</div>';
+    else if (t.deco === 'frost') decoEl.innerHTML = '<div class="bmm-frost"></div>';
     else if (t.deco === 'sun') decoEl.innerHTML = '<div class="bmm-sun"></div>';
     document.body.appendChild(decoEl);
   }
