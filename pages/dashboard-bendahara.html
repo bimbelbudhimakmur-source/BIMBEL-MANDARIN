@@ -166,7 +166,7 @@
     <!-- ===== TAGIHAN MURID (pendaftaran & pendaftaran ulang, otomatis dari Admin) ===== -->
     <div id="tab-tagihan" class="tab-content">
       <div class="page-title">Tagihan Murid</div>
-      <div class="page-sub">Tagihan pendaftaran baru dan pendaftaran ulang otomatis muncul di sini setelah disetujui Admin, dan langsung tercatat lunas sebagai pemasukan di laporan keuangan. Tarif mengikuti Setting Biaya.</div>
+      <div class="page-sub">Tagihan <b>pendaftaran baru</b> otomatis lunas begitu disetujui Admin. Tagihan <b>pendaftaran ulang</b> memakai 2 langkah: (1) guru/admin mencentang <b>Biaya</b> di tab Pendaftaran Ulang, lalu (2) <b>Bendahara menekan ✅ Terima</b> di sini. Baru setelah itu tercatat lunas sebagai pemasukan dan iuran bulan pertamanya otomatis lunas. Tarif mengikuti Setting Biaya.</div>
       <div id="tgSyncInfo" style="font-size:13px;color:#b45309;margin-bottom:8px"></div>
       <div id="tgSummary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"></div>
       <div class="toolbar">
@@ -177,8 +177,9 @@
         <input type="number" class="filter-select" id="tgTahun" style="width:96px" placeholder="Tahun" onchange="loadTagihan()" title="Kosongkan = semua tahun">
         <select class="filter-select" id="tgSemester" onchange="loadTagihan()"><option value="">Semua Semester</option><option value="1">Semester 1</option><option value="2">Semester 2</option></select>
         <select class="filter-select" id="tgStatus" onchange="renderTagihan()">
-          <option value="belum">Belum Lunas</option><option value="lunas">Lunas</option><option value="">Semua</option>
+          <option value="belum">Belum Lunas</option><option value="lapor">📣 Menunggu konfirmasi Bendahara</option><option value="lunas">Lunas</option><option value="">Semua</option>
         </select>
+        <button class="btn btn-success" id="tgBulk" style="display:none" onclick="konfirmasiSemuaLapor()">✅ Terima semua laporan guru</button>
       </div>
       <div class="table-wrap">
         <table class="table">
@@ -741,19 +742,14 @@ async function syncTagihanPendaftaranBaru() {
 
 // Tagihan otomatis LUNAS & masuk pemasukan begitu Admin sudah menyetujui:
 //  - Pendaftaran baru: tagihan ada = admin sudah menyetujui pendaftaran
-//  - Daftar ulang: kolom "Biaya" sudah dicentang (admin/guru) di tab Pendaftaran Ulang
+//  - Daftar ulang: TIDAK otomatis. Guru/admin centang "Biaya" -> status 'lapor', lalu Bendahara konfirmasi manual
 async function autoLunasTagihan() {
   try {
     const tg = await db.from('tagihan').select('id,siswa_id,jenis,tahun,semester,total,rincian,program_id,siswa:siswa_id(nomor_induk,nama_lengkap,status)').eq('status', 'belum').gt('total', 0);
     if (tg.error) throw new Error(tg.error.message);
     let kandidat = (tg.data || []).filter(t => t.siswa && t.siswa.status !== false);
-    const duIds = kandidat.filter(t => t.jenis === 'daftar_ulang').map(t => t.siswa_id);
-    const biayaOk = {};
-    for (let i = 0; i < duIds.length; i += 100) {
-      const r = await db.from('daftar_ulang').select('siswa_id,tahun,semester').eq('biaya', true).in('siswa_id', duIds.slice(i, i + 100));
-      (r.data || []).forEach(x => { biayaOk[x.siswa_id + '_' + x.tahun + '_' + x.semester] = true; });
-    }
-    kandidat = kandidat.filter(t => t.jenis === 'pendaftaran' || biayaOk[t.siswa_id + '_' + t.tahun + '_' + t.semester]);
+    // Daftar ulang TIDAK otomatis: harus dikonfirmasi Bendahara (tombol ✅ Terima di tab Tagihan)
+    kandidat = kandidat.filter(t => t.jenis === 'pendaftaran');
     if (!kandidat.length) return;
     const tanggal = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
     let n = 0;
@@ -865,7 +861,11 @@ function renderTagihan() {
     card('#f3f4f6', '#374151', rpT(tot), `Total tagihan · ${semua.length} murid`) +
     card('#dcfce7', '#16a34a', rpT(lunas), 'Sudah lunas') +
     card('#fee2e2', '#dc2626', rpT(tot - lunas), 'Belum tertagih') +
-    card('#dbeafe', '#1d4ed8', semua.filter(t => t.status === 'lunas').length + ' murid', 'Sudah lunas otomatis');
+    card('#fef3c7', '#b45309', semua.filter(t => statusTagihan(t) === 'lapor').length + ' murid', 'Menunggu konfirmasi Bendahara');
+
+  const nLapor = semua.filter(t => statusTagihan(t) === 'lapor' && Number(t.total) > 0).length;
+  const bulkBtn = document.getElementById('tgBulk');
+  if (bulkBtn) { bulkBtn.style.display = nLapor ? '' : 'none'; bulkBtn.textContent = '✅ Terima semua laporan guru (' + nLapor + ')'; }
 
   const rows = semua.filter(t => {
     if (q && !t.siswa.nama_lengkap.toLowerCase().includes(q) && !String(t.siswa.nomor_induk).toLowerCase().includes(q)) return false;
@@ -876,13 +876,13 @@ function renderTagihan() {
   tbody.innerHTML = rows.map(t => {
     const st = statusTagihan(t);
     const badge = st === 'lunas' ? `<span class="badge badge-green">Lunas ✓</span><br><small style="color:#9ca3af">${t.tanggal_bayar || ''}</small>`
-      : st === 'lapor' ? '<span class="badge badge-yellow">📣 Guru lapor lunas</span>'
+      : st === 'lapor' ? '<span class="badge badge-yellow">📣 Guru lapor lunas<br>menunggu Bendahara</span>'
       : '<span class="badge badge-red">Belum Bayar</span>';
     const rinci = (t.rincian || []).filter(r => Number(r.jumlah) > 0).map(r => `${escT(r.label)}: ${rpT(r.jumlah)}`).join('<br>') || '<span style="color:#9ca3af">—</span>';
     const jenisLbl = t.jenis === 'pendaftaran' ? '🆕 Pendaftaran' : '🔄 Daftar Ulang';
     let aksi = '';
     if (t.status === 'lunas') aksi = t.jenis === 'daftar_ulang' ? `<button class="btn btn-secondary btn-sm" onclick="batalLunasTagihan('${t.id}')" title="Batalkan (hilangkan centang Biaya di Pendaftaran Ulang dulu)">↩ Batalkan</button>` : '<span style="font-size:12px;color:#9ca3af">Otomatis</span>';
-    else aksi = `<button class="btn btn-secondary btn-sm" onclick="hitungUlangTagihan('${t.id}')" title="Hitung ulang dengan tarif terbaru">🔄</button> `
+    else aksi = (st === 'lapor' ? `<button class="btn btn-success btn-sm" onclick="konfirmasiDU('${t.id}')">✅ Terima</button> ` : '') + `<button class="btn btn-secondary btn-sm" onclick="hitungUlangTagihan('${t.id}')" title="Hitung ulang dengan tarif terbaru">🔄</button> `
       + `<button class="btn btn-danger btn-sm" onclick="hapusTagihan('${t.id}')" title="Hapus tagihan">🗑️</button>`;
     return `<tr>
       <td style="font-family:monospace">${escT(t.siswa.nomor_induk)}</td>
@@ -926,6 +926,72 @@ async function konfirmasiLunasTagihan(id) {
   } catch (e) { alert('Gagal: ' + e.message); }
 }
 
+// ---- Daftar ulang: langkah 2 (Bendahara) ----
+function bulanPertamaDU(t) { return t.tahun + '-' + (Number(t.semester) === 1 ? '01' : '07'); }
+
+async function tandaiIuranBulanPertama(t) {
+  // Iuran bulan pertama sudah dibayar lewat daftar ulang -> iuran bulan itu otomatis lunas (via_daftar_ulang)
+  const item = (t.rincian || []).find(r => /iuran/i.test(r.label || ''));
+  const jumlah = item ? Number(item.jumlah) : 0;
+  if (!jumlah) return 'Iuran bulan pertama Rp 0, tidak ditandai.';
+  if (!t.kelas_id) return 'Murid belum punya kelas, iuran bulan pertama tidak ditandai.';
+  const bulan = bulanPertamaDU(t);
+  const ex = await db.from('iuran').select('id,status,via_daftar_ulang').eq('siswa_id', t.siswa_id).eq('kelas_id', t.kelas_id).eq('bulan_tagihan', bulan);
+  if (ex.error) return 'Iuran bulan pertama gagal ditandai: ' + ex.error.message + ' (sudah menjalankan daftar_ulang_dua_langkah.sql?)';
+  const ada = (ex.data || [])[0];
+  if (ada && ada.status === 'lunas' && !ada.via_daftar_ulang) return 'Iuran ' + bulan + ' sudah lunas lewat guru, cek kemungkinan bayar dobel.';
+  const r = ada
+    ? await db.from('iuran').update({ status: 'lunas', jumlah, via_daftar_ulang: true }).eq('id', ada.id)
+    : await db.from('iuran').insert({ siswa_id: t.siswa_id, kelas_id: t.kelas_id, bulan_tagihan: bulan, jumlah, status: 'lunas', via_daftar_ulang: true });
+  return r.error ? 'Iuran bulan pertama gagal ditandai: ' + r.error.message + ' (sudah menjalankan daftar_ulang_dua_langkah.sql?)' : '';
+}
+
+async function prosesKonfirmasiDU(t) {
+  const tanggal = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const klaim = await db.from('tagihan').update({ status: 'lunas', tanggal_bayar: tanggal, updated_at: new Date().toISOString() }).eq('id', t.id).eq('status', 'belum').select('id');
+  if (klaim.error) throw new Error(klaim.error.message);
+  if (!klaim.data || !klaim.data.length) return { skip: true };
+  const rinci = (t.rincian || []).filter(r => Number(r.jumlah) > 0).map(r => r.label).join(', ');
+  const trx = await db.from('transaksi').insert({
+    jenis: 'masuk', kategori: 'Pendaftaran Ulang', jumlah: Number(t.total), tanggal,
+    keterangan: `${t.siswa.nama_lengkap} (${t.siswa.nomor_induk}) — ${rinci}`,
+    dibuat_oleh: currentUserId, status: 'approved', auto_generated: true, program_id: t.program_id || activeProgramId
+  }).select('id').single();
+  if (trx.error) {
+    await db.from('tagihan').update({ status: 'belum', tanggal_bayar: null }).eq('id', t.id);
+    throw new Error('Transaksi: ' + trx.error.message);
+  }
+  await db.from('tagihan').update({ transaksi_id: trx.data.id }).eq('id', t.id);
+  const catatan = await tandaiIuranBulanPertama(t);
+  return { ok: true, catatan };
+}
+
+async function konfirmasiDU(id) {
+  const t = allTagihan.find(x => x.id === id); if (!t) return;
+  if (!Number(t.total)) { alert('Total tagihan Rp 0. Atur tarif di Setting Biaya lalu klik 🔄 Hitung ulang.'); return; }
+  if (statusTagihan(t) !== 'lapor') { alert('Guru/admin belum mencentang Biaya untuk murid ini.'); return; }
+  if (!confirm(`Terima pembayaran daftar ulang?\n\n${t.siswa.nama_lengkap}\nTotal: ${rpT(t.total)}\n\nTercatat sebagai pemasukan dan iuran bulan pertama (${bulanPertamaDU(t)}) otomatis lunas.`)) return;
+  try {
+    const r = await prosesKonfirmasiDU(t);
+    if (r.catatan) alert('⚠️ ' + r.catatan);
+    await loadTagihan();
+  } catch (e) { alert('Gagal: ' + e.message); }
+}
+
+async function konfirmasiSemuaLapor() {
+  const daftar = allTagihan.filter(t => t.siswa && t.siswa.status !== false && statusTagihan(t) === 'lapor' && Number(t.total) > 0);
+  if (!daftar.length) return;
+  const tot = daftar.reduce((s, t) => s + Number(t.total), 0);
+  if (!confirm(`Terima ${daftar.length} pembayaran daftar ulang yang sudah dilaporkan guru?\n\nTotal ${rpT(tot)} tercatat sebagai pemasukan, dan iuran bulan pertama masing-masing murid otomatis lunas.\n\nPastikan uangnya benar-benar sudah kamu terima.`)) return;
+  let ok = 0, gagal = [], catatan = [];
+  for (const t of daftar) {
+    try { const r = await prosesKonfirmasiDU(t); if (r.ok) ok++; if (r.catatan) catatan.push(t.siswa.nama_lengkap + ': ' + r.catatan); }
+    catch (e) { gagal.push(t.siswa.nama_lengkap + ': ' + e.message); }
+  }
+  alert(`✅ ${ok} pembayaran diterima.` + (gagal.length ? `\n\n❌ Gagal ${gagal.length}:\n` + gagal.slice(0, 8).join('\n') : '') + (catatan.length ? `\n\n⚠️ Catatan ${catatan.length}:\n` + catatan.slice(0, 8).join('\n') : ''));
+  await loadTagihan();
+}
+
 async function batalLunasTagihan(id) {
   const t = allTagihan.find(x => x.id === id); if (!t) return;
   try {
@@ -937,6 +1003,10 @@ async function batalLunasTagihan(id) {
     if (t.transaksi_id) await db.from('transaksi').delete().eq('id', t.transaksi_id);
     const up = await db.from('tagihan').update({ status: 'belum', tanggal_bayar: null, transaksi_id: null, updated_at: new Date().toISOString() }).eq('id', id);
     if (up.error) throw new Error(up.error.message);
+    if (t.jenis === 'daftar_ulang') {
+      // cabut juga status lunas iuran bulan pertama yang dibuat otomatis lewat daftar ulang
+      await db.from('iuran').delete().eq('siswa_id', t.siswa_id).eq('bulan_tagihan', bulanPertamaDU(t)).eq('via_daftar_ulang', true);
+    }
     await loadTagihan();
   } catch (e) { alert('Gagal: ' + e.message); }
 }

@@ -16,7 +16,8 @@
     .row-checkbox { width:16px;height:16px;cursor:pointer; }
     .bulk-bar { background:#1c1c2e;color:white;padding:10px 16px;border-radius:8px;margin-bottom:12px;display:none;align-items:center;gap:12px;font-size:13px; }
     .bulk-bar.show { display:flex; }
-  </style>
+  #inboxBar button.active{background:var(--pink);color:#fff;border-color:var(--pink)}
+</style>
     <link rel="manifest" href="../manifest.json">
     <meta name="theme-color" content="#c2185b">
     <link rel="icon" type="image/png" href="../icons/favicon.png">
@@ -52,9 +53,8 @@
   <aside class="dash-sidebar">
     <div class="sidebar-section">Menu</div>
     <div class="sidebar-item active" data-tab="dashboard"><span class="sidebar-icon">📊</span><span>Dashboard</span></div>
-    <div class="sidebar-item" data-tab="register"><span class="sidebar-icon">📋</span><span>Pendaftaran Semester Baru</span><span id="badgeSemBaru" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
-    <div class="sidebar-item" data-tab="reregister"><span class="sidebar-icon">🔄</span><span>Pendaftaran Ulang</span></div>
-    <div class="sidebar-item" data-tab="placement"><span class="sidebar-icon">🧭</span><span>PLACEMENT</span><span id="badgePlacement" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
+    <div class="sidebar-item" data-tab="checklist"><span class="sidebar-icon">🗓️</span><span>Checklist Semester Baru</span></div>
+    <div class="sidebar-item" data-tab="register"><span class="sidebar-icon">📋</span><span>PENDAFTARAN</span><span id="badgeInbox" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
     <div class="sidebar-section">Data</div>
     <div class="sidebar-item" data-tab="kelas"><span class="sidebar-icon">📚</span><span>Data Kelas</span></div>
     <div class="sidebar-item" data-tab="murid"><span class="sidebar-icon">👨‍🎓</span><span>Data Murid</span></div>
@@ -101,7 +101,18 @@
     </div>
 
     <!-- ===== PENDAFTARAN ===== -->
+    <div id="tab-checklist" class="tab-content">
+      <div class="page-title">Checklist Semester Baru</div>
+      <div class="page-sub">Urutan langkah menyambut semester baru. Status terisi otomatis dari data; beberapa langkah ditandai manual. Ikuti urut dari atas ke bawah.</div>
+      <div id="checklistBox"></div>
+    </div>
+
     <div id="tab-register" class="tab-content">
+      <div id="inboxBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:2px solid #f3d6e0">
+        <button class="btn btn-secondary" data-in="register" onclick="switchTab('register')">📋 Pendaftaran Semester Baru <span id="badgeSemBaru" class="badge badge-yellow" style="display:none"></span></button>
+        <button class="btn btn-secondary" data-in="reregister" onclick="switchTab('reregister')">🔄 Pendaftaran Ulang</button>
+        <button class="btn btn-secondary" data-in="placement" onclick="switchTab('placement')">🧭 Placement <span id="badgePlacement" class="badge badge-yellow" style="display:none"></span></button>
+      </div>
       <div class="page-title">Pendaftaran Semester Baru</div>
       <div class="page-sub">Pendaftar dikelompokkan per kelas. Aktifkan toggle bila pembayaran sudah dicek. Pendaftar kelas semester depan resmi terdata saat semester dimulai dan admin klik "Masukkan".</div>
       <div class="toolbar">
