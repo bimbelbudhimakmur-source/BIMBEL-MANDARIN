@@ -145,5 +145,34 @@
     return h;
   }
 
-  window.Tagihan = { periodeSekarang: periodeSekarang, periodeAktif: periodeAktif, periodeDariTanggal: periodeDariTanggal, muatTarif: muatTarif, hitung: hitung, terbitkanPendaftaran: terbitkanPendaftaran, terbitkanDaftarUlang: terbitkanDaftarUlang, hitungUlang: hitungUlang };
+
+  // Dipanggil saat centang "Biaya" daftar ulang diubah (guru / admin).
+  // centang=true -> tagihan terbit/diperbarui (menunggu konfirmasi Bendahara); false -> tagihan dicabut kalau belum lunas.
+  // return: 'ok' | 'lunas' (sudah diterima Bendahara, tidak bisa dicabut) | 'tidak_ada'
+  async function sinkronBiayaDU(siswaId, centang, periode) {
+    if (!centang) {
+      var c = await db.rpc('tagihan_du_cabut', { p_siswa: siswaId, p_tahun: periode.tahun, p_sem: periode.semester });
+      if (c.error) throw new Error(c.error.message);
+      return c.data;
+    }
+    var en = await db.from('enrollment').select('is_active,kelas:kelas_id(id,jilid,nama_level,program_id)').eq('siswa_id', siswaId).eq('is_active', true);
+    var ae = (en.data || []).find(function (e) { return e.kelas; });
+    if (!ae) throw new Error('Murid belum punya kelas aktif');
+    var k = ae.kelas, jilid = k.jilid, catatan = null;
+    if (jilid !== null && jilid !== undefined) {
+      var hr = await db.from('penilaian_perilaku').select('hantei,updated_at').eq('siswa_id', siswaId).not('hantei', 'is', null).order('updated_at', { ascending: false }).limit(1);
+      var hn = hr.data && hr.data[0] ? hr.data[0].hantei : '';
+      if (hn === '升班') { jilid = Math.min(12, Number(jilid) + 1); catatan = '升班 → jilid tujuan'; }
+      else if (hn === '留班') { catatan = '留班 → jilid sama'; }
+      else { catatan = 'Penentuan 升/留 belum ada, dihitung jilid saat ini'; }
+    }
+    var tarif = await muatTarif();
+    var h = hitung(tarif, 'daftar_ulang', { jilid: jilid, nama_level: k.nama_level });
+    var cat = [h.catatan, catatan].filter(Boolean).join(' · ') || null;
+    var r = await db.rpc('tagihan_du_terbit', { p_siswa: siswaId, p_kelas: k.id, p_program: k.program_id || null, p_tahun: periode.tahun, p_sem: periode.semester, p_label: h.label, p_rincian: h.rincian, p_total: h.total, p_catatan: cat });
+    if (r.error) throw new Error(r.error.message);
+    return r.data;
+  }
+
+  window.Tagihan = { sinkronBiayaDU: sinkronBiayaDU, periodeSekarang: periodeSekarang, periodeAktif: periodeAktif, periodeDariTanggal: periodeDariTanggal, muatTarif: muatTarif, hitung: hitung, terbitkanPendaftaran: terbitkanPendaftaran, terbitkanDaftarUlang: terbitkanDaftarUlang, hitungUlang: hitungUlang };
 })();
