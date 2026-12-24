@@ -157,9 +157,17 @@
         <div style="font-size:13px;color:#4b5563;text-align:center">ℹ️ Info biaya untuk program ini akan diinformasikan oleh Admin setelah pendaftaran diproses.</div>
       </div>
 
-      <div class="section-title">Upload Bukti Pembayaran</div>
+      <div class="section-title">Pembayaran</div>
       <div class="form-group">
-        <label>Bukti Transfer / Pembayaran</label>
+        <label>Metode Pelunasan *</label>
+        <select id="metodeBayar">
+          <option value="">-- Pilih --</option>
+          <option value="cash">💵 Cash (tunai)</option>
+          <option value="transfer">🏦 Transfer</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Foto Bukti Pembayaran * <span style="font-weight:400;color:#6b7280">(struk transfer / foto kwitansi cash)</span></label>
         <input type="file" id="buktiBayar" accept="image/*,application/pdf">
         <small style="color:#9ca3af;font-size:11px">Format: JPG, PNG, atau PDF. Maks 5MB.</small>
       </div>
@@ -321,6 +329,12 @@
         errEl.textContent = 'Lengkapi semua field wajib (*)'; return;
       }
 
+      const metodeBayar = document.getElementById('metodeBayar').value;
+      if (!metodeBayar) { errEl.textContent = 'Pilih metode pelunasan: Cash atau Transfer.'; return; }
+      const fileWajib = document.getElementById('buktiBayar').files[0];
+      if (!fileWajib) { errEl.textContent = 'Bukti pembayaran wajib diunggah.'; return; }
+      if (fileWajib.size > 5 * 1024 * 1024) { errEl.textContent = 'Ukuran bukti pembayaran maksimal 5MB. Kecilkan foto lalu coba lagi.'; return; }
+
       const btn = document.getElementById('btnDaftar');
       btn.disabled = true; btn.textContent = '⏳ Mengirim...';
 
@@ -332,7 +346,9 @@
         const { data: up, error: upErr } = await db.storage.from('bukti-bayar').upload(path, file);
         if (upErr) {
           console.error('Upload error:', upErr);
-          alert('⚠️ Gagal upload bukti bayar: ' + upErr.message + '\n\nPendaftaran akan tetap dikirim tanpa bukti bayar.');
+          alert('⚠️ Gagal upload bukti bayar: ' + upErr.message + '\n\nPendaftaran BELUM terkirim. Periksa sinyal lalu tekan Daftar lagi.');
+          btn.disabled = false; btn.textContent = '📋 Kirim Pendaftaran';
+          return;
         } else if (up) {
           buktiUrl = up.path;
         }
@@ -351,6 +367,7 @@
         level_diinginkan: isPlacement ? (document.getElementById('levelDiinginkan').value.trim() || null) : null,
         program_id:      programTerpilih?.id || null,
         bukti_bayar_url: buktiUrl,
+        metode_bayar:    metodeBayar,
         status:          'pending'
       });
 
