@@ -920,6 +920,10 @@ async function showDetailDaftar(id) {
       } catch(fe) { fileHtml = '<span style="color:#9ca3af">Error load file</span>'; }
     }
 
+    fileHtml += '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'
+      + '<button class="btn btn-secondary btn-sm" onclick="pilihBuktiTersimpan(\''+d.id+'\')">📎 Pilih dari file tersimpan</button>'
+      + '<button class="btn btn-secondary btn-sm" onclick="unggahBuktiBaru(\''+d.id+'\')">⬆️ Unggah bukti baru</button></div>';
+
     document.getElementById('detailDaftarContent').innerHTML =
       '<div class="modal-row"><span class="modal-label">Nama Indonesia</span><span class="modal-value"><strong>'+(d.nama_lengkap||'')+'</strong></span></div>'
       +(isMandarinActive() ? '<div class="modal-row"><span class="modal-label">Nama Mandarin</span><span class="modal-value">'+(d.nama_mandarin||'—')+'</span></div>' : '')
@@ -929,6 +933,7 @@ async function showDetailDaftar(id) {
       +'<div class="modal-row"><span class="modal-label">Tgl Lahir</span><span class="modal-value">'+(d.tanggal_lahir?new Date(d.tanggal_lahir).toLocaleDateString('id-ID'):'—')+'</span></div>'
       +'<div class="modal-row"><span class="modal-label">Alamat</span><span class="modal-value">'+(d.alamat||'—')+'</span></div>'
       +'<div class="modal-row"><span class="modal-label">Kelas Dipilih</span><span class="modal-value" style="font-family:monospace">'+(d.placement?'🧭 PLACEMENT'+(d.level_diinginkan?' — level diinginkan: '+d.level_diinginkan:''):(d.kelas?d.kelas.kode_kelas:'—'))+'</span></div>'
+      +'<div class="modal-row"><span class="modal-label">Metode Pelunasan</span><span class="modal-value">'+(d.metode_bayar==='cash'?'💵 Cash':d.metode_bayar==='transfer'?'🏦 Transfer':'—')+'</span></div>'
       +'<div class="modal-row"><span class="modal-label">Bukti Bayar</span><span class="modal-value">'+fileHtml+'</span></div>';
 
     document.getElementById('detailDaftarAksi').innerHTML =
@@ -939,6 +944,69 @@ async function showDetailDaftar(id) {
       : (d.status==='approved' ? '<button class="btn btn-danger" onclick="batalkanPersetujuan(\''+d.id+'\')">↩ Batalkan Persetujuan</button>' : ''));
     document.getElementById('modalDetailDaftar').classList.remove('hidden');
   } catch(e) { console.error('showDetailDaftar:',e); }
+}
+
+// ============================================
+// BUKTI BAYAR: sambungkan file yang sudah ada / unggah baru
+// ============================================
+async function pilihBuktiTersimpan(id) {
+  var ov = document.getElementById('ovBuktiPilih');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'ovBuktiPilih'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(ov); }
+  ov.style.display = 'flex';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:860px;width:100%;max-height:88vh;overflow:auto;padding:20px"><div style="padding:30px;text-align:center;color:#6b7280">⏳ Memuat file tersimpan...</div></div>';
+  try {
+    var pd = (await db.from('pendaftaran').select('nama_lengkap').eq('id', id).single()).data;
+    var ref = {};
+    for (var from = 0; ; from += 1000) {
+      var rr = await db.from('pendaftaran').select('bukti_bayar_url').not('bukti_bayar_url', 'is', null).range(from, from + 999);
+      (rr.data || []).forEach(function(x){ ref[x.bukti_bayar_url] = true; });
+      if (!rr.data || rr.data.length < 1000) break;
+    }
+    var ls = await db.storage.from('bukti-bayar').list('pendaftaran', { limit: 1000, sortBy: { column: 'created_at', order: 'desc' } });
+    if (ls.error) throw new Error(ls.error.message);
+    var files = (ls.data || []).filter(function(f){ return f.name && f.name !== '.emptyFolderPlaceholder' && !ref['pendaftaran/' + f.name]; });
+    var paths = files.map(function(f){ return 'pendaftaran/' + f.name; });
+    var sg = paths.length ? await db.storage.from('bukti-bayar').createSignedUrls(paths, 900) : { data: [] };
+    var urlMap = {}; (sg.data || []).forEach(function(x){ if (x.path) urlMap[x.path] = x.signedUrl; });
+    var h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div style="font-weight:800;font-size:16px">📎 File bukti yang belum terhubung</div><button class="btn btn-secondary btn-sm" onclick="document.getElementById(\'ovBuktiPilih\').style.display=\'none\'">Tutup</button></div>'
+      + '<div style="font-size:13px;color:#6b7280;margin-bottom:12px">Untuk: <b>' + (pd ? pd.nama_lengkap : '') + '</b>. Klik gambar untuk memperbesar, lalu pilih yang cocok. Tanggal unggah membantu mencocokkan.</div>';
+    if (!files.length) h += '<div style="padding:24px;text-align:center;color:#6b7280">Tidak ada file yang belum terhubung.</div>';
+    else {
+      h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px">';
+      files.forEach(function(f){
+        var pth = 'pendaftaran/' + f.name, u = urlMap[pth] || '#', isImg = /\.(jpe?g|png|gif|webp)$/i.test(f.name);
+        var tgl = f.created_at ? new Date(f.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+        h += '<div style="border:1px solid #e5e7eb;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px">'
+          + '<a href="' + u + '" target="_blank" style="display:block;height:140px;background:#f3f4f6;border-radius:8px;overflow:hidden;text-align:center;line-height:140px;color:#6b7280;text-decoration:none">'
+          + (isImg ? '<img src="' + u + '" style="width:100%;height:140px;object-fit:cover" loading="lazy">' : '📄 PDF / file') + '</a>'
+          + '<div style="font-size:11px;color:#6b7280;word-break:break-all">' + tgl + '<br>' + f.name.replace(/^\d+_/, '').slice(0, 38) + '</div>'
+          + '<button class="btn btn-success btn-sm" data-path="' + pth.replace(/"/g, '&quot;') + '" onclick="pakaiBukti(\'' + id + '\', this.getAttribute(\'data-path\'))">Pakai untuk murid ini</button></div>';
+      });
+      h += '</div>';
+    }
+    ov.firstChild.innerHTML = h;
+  } catch (e) { ov.firstChild.innerHTML = '<div style="padding:24px;color:#dc2626">Gagal memuat: ' + e.message + '<br><button class="btn btn-secondary btn-sm" onclick="document.getElementById(\'ovBuktiPilih\').style.display=\'none\'">Tutup</button></div>'; }
+}
+async function pakaiBukti(id, path) {
+  if (!confirm('Sambungkan file ini sebagai bukti bayar murid tersebut?\n\nPastikan nama/nominal di bukti sesuai.')) return;
+  var r = await db.from('pendaftaran').update({ bukti_bayar_url: path }).eq('id', id);
+  if (r.error) { alert('Gagal: ' + r.error.message); return; }
+  var ov = document.getElementById('ovBuktiPilih'); if (ov) ov.style.display = 'none';
+  showDetailDaftar(id);
+}
+function unggahBuktiBaru(id) {
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,application/pdf';
+  inp.onchange = async function() {
+    var f = inp.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { alert('Ukuran maksimal 5MB.'); return; }
+    var path = 'pendaftaran/' + Date.now() + '_' + f.name.replace(/[^\w.\-]+/g, '_');
+    var up = await db.storage.from('bukti-bayar').upload(path, f);
+    if (up.error) { alert('Gagal unggah: ' + up.error.message); return; }
+    var r = await db.from('pendaftaran').update({ bukti_bayar_url: up.data.path }).eq('id', id);
+    if (r.error) { alert('File terunggah, tapi gagal disambungkan: ' + r.error.message); return; }
+    showDetailDaftar(id);
+  };
+  inp.click();
 }
 
 // Terbitkan tagihan pendaftaran ke Bendahara begitu murid resmi masuk kelas
@@ -1375,7 +1443,7 @@ async function loadSemesterBaru() {
 }
 
 async function hapusSemBaru(id, nama) {
-  if (!confirm('Hapus pendaftaran "'+nama+'"?')) return;
+  if (!confirm('Hapus pendaftaran "'+nama+'"?\n\n⚠️ Catatan pendaftaran ini akan hilang dan tidak ada lagi yang menunjuk ke file bukti bayarnya (file masih tersimpan, tapi tidak tersambung ke siapa pun).')) return;
   var r = await db.from('pendaftaran').delete().eq('id', id);
   if (r.error) { alert('Gagal: '+r.error.message); return; }
   loadSemesterBaru();
@@ -2692,7 +2760,7 @@ async function deleteKelas(id,kode) {
     // Cek riwayat pendaftaran yang mereferensikan kelas ini
     var pendaftaranTerkait=(await db.from('pendaftaran').select('id').eq('kelas_dipilih',id)).data||[];
     if (pendaftaranTerkait.length>0) {
-      if (!confirm('⚠️ Kelas "'+kode+'" memiliki '+pendaftaranTerkait.length+' riwayat pendaftaran terkait.\nMenghapus kelas ini akan ikut menghapus riwayat pendaftaran tersebut.\n\nLanjutkan?')) return;
+      if (!confirm('⚠️ Kelas "'+kode+'" memiliki '+pendaftaranTerkait.length+' riwayat pendaftaran terkait.\nMenghapus kelas ini akan ikut menghapus riwayat pendaftaran tersebut, TERMASUK sambungan ke bukti bayarnya.\n\nLanjutkan?')) return;
       var erPnd=(await db.from('pendaftaran').delete().eq('kelas_dipilih',id)).error;
       if (erPnd) { alert('❌ Gagal menghapus riwayat pendaftaran: '+erPnd.message); return; }
     }
