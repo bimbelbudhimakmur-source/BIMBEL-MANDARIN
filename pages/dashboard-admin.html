@@ -54,6 +54,7 @@
     <div class="sidebar-section">Menu</div>
     <div class="sidebar-item active" data-tab="dashboard"><span class="sidebar-icon">📊</span><span>Dashboard</span></div>
     <div class="sidebar-item" data-tab="checklist"><span class="sidebar-icon">🗓️</span><span>Checklist Semester Baru</span></div>
+    <div class="sidebar-item" data-tab="kelasbaru"><span class="sidebar-icon">🕒</span><span>Kelas Semester Baru</span><span id="badgeKelasBaru" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
     <div class="sidebar-item" data-tab="register"><span class="sidebar-icon">📋</span><span>PENDAFTARAN</span><span id="badgeInbox" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
     <div class="sidebar-section">Data</div>
     <div class="sidebar-item" data-tab="kelas"><span class="sidebar-icon">📚</span><span>Data Kelas</span></div>
@@ -101,6 +102,13 @@
     </div>
 
     <!-- ===== PENDAFTARAN ===== -->
+    <div id="tab-kelasbaru" class="tab-content">
+      <div class="page-title">Kelas Semester Baru</div>
+      <div class="page-sub">Pantau calon murid semua kelas semester depan. Data ini <b>belum resmi terdata</b>.</div>
+      <div style="margin-bottom:12px"><button class="btn btn-secondary btn-sm" onclick="KelasBaru.muat('kbBox',{badgeId:'badgeKelasBaru'})">🔄 Muat ulang</button></div>
+      <div id="kbBox"><div style="text-align:center;padding:40px;color:#6b7280">⏳ Memuat...</div></div>
+    </div>
+
     <div id="tab-checklist" class="tab-content">
       <div class="page-title">Checklist Semester Baru</div>
       <div class="page-sub">Urutan langkah menyambut semester baru. Status terisi otomatis dari data; beberapa langkah ditandai manual. Ikuti urut dari atas ke bawah.</div>
@@ -634,6 +642,8 @@
 <script src="../assets/ortu_log.js"></script>
 <script src="../assets/kelengkapan.js"></script>
 <script src="../assets/tagihan.js"></script>
+<script src="../assets/kelasbaru.js"></script>
+<script>KelasBaru.auto('kbBox',{badgeId:'badgeKelasBaru'});</script>
 <script src="../assets/admin.js"></script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}</script>
 </body>

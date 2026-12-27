@@ -68,6 +68,7 @@
     <div class="sidebar-item" data-tab="kelas">
       <span class="sidebar-icon">🏫</span><span>Data Kelas</span>
     </div>
+    <div class="sidebar-item" data-tab="kelasbaru"><span class="sidebar-icon">🕒</span><span>Kelas Semester Baru</span><span id="badgeKelasBaru" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
     <div class="sidebar-item" data-tab="kaldik">
       <span class="sidebar-icon">📅</span><span>Kaldik Semester</span>
     </div>
@@ -527,6 +528,13 @@
 
     <!-- ===== DATA MURID (READ-ONLY) ===== -->
     <!-- ===== KALDIK SEMESTER ===== -->
+    <div id="tab-kelasbaru" class="tab-content">
+      <div class="page-title">Kelas Semester Baru</div>
+      <div class="page-sub">Pantau calon murid semua kelas semester depan. Data ini <b>belum resmi terdata</b>.</div>
+      <div style="margin-bottom:12px"><button class="btn btn-secondary btn-sm" onclick="KelasBaru.muat('kbBox',{badgeId:'badgeKelasBaru'})">🔄 Muat ulang</button></div>
+      <div id="kbBox"><div style="text-align:center;padding:40px;color:#6b7280">⏳ Memuat...</div></div>
+    </div>
+
     <div id="tab-kaldik" class="tab-content">
       <div class="page-title">Kalender Pendidikan</div>
       <div class="page-sub">Jadwal & agenda semester yang ditetapkan Admin</div>
@@ -618,6 +626,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../assets/supabase-client.js"></script>
 <script src="../assets/tema.js"></script>
+<script src="../assets/kelasbaru.js"></script>
+<script>KelasBaru.auto('kbBox',{badgeId:'badgeKelasBaru'});</script>
 <script src="../assets/notifikasi.js"></script>
 <script src="../assets/tagihan.js"></script>
 <script>
@@ -1047,6 +1057,7 @@ function switchTab(tab) {
   document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
   document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+  if (tab === 'kelasbaru')  KelasBaru.muat('kbBox',{badgeId:'badgeKelasBaru'});
   if (tab === 'setoran')    loadSetoran();
   if (tab === 'iuran')      loadIuran();
   if (tab === 'tagihan')    initTagihan();
