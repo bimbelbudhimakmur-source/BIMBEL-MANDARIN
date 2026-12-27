@@ -174,6 +174,16 @@ async function loadAndApplySysSettings() {
   sysSettings = {};
   (data || []).forEach(function(r){ sysSettings[r.key] = r.value === 'true'; });
   applyTambahKelasToggle();
+  applyTambahMuridToggle();
+}
+
+function applyTambahMuridToggle() {
+  var on = !!sysSettings['admin_tambah_murid'];
+  document.querySelectorAll('[onclick="openModalDaftarAdmin()"],[onclick="openModalTambahMurid()"]').forEach(function(btn){
+    btn.style.opacity = on ? '1' : '0.4';
+    btn.style.cursor  = on ? 'pointer' : 'not-allowed';
+    btn.title = on ? '' : 'Belum diaktifkan oleh Leader';
+  });
 }
 
 function applyTambahKelasToggle() {
@@ -1088,7 +1098,17 @@ async function prosesPendaftaran(id, status, periode) {
   } catch(e) { console.error('proseskan:',e); alert('Error: '+e.message); }
 }
 
+async function izinTambahMurid() {
+  try {
+    var r = await db.from('system_settings').select('value').eq('key', 'admin_tambah_murid').maybeSingle();
+    return !!(r.data && r.data.value === 'true');
+  } catch (e) { return false; }
+}
+function pesanTambahMuridTerkunci() { alert('❌ Menambah / mendaftarkan murid manual belum diaktifkan oleh Leader.\n\nPendaftar baru tetap bisa mendaftar lewat formulir pendaftaran.'); }
 function openModalDaftarAdmin(presetKelasId) {
+  izinTambahMurid().then(function(ok){ if (!ok) { pesanTambahMuridTerkunci(); return; } _openModalDaftarAdmin(presetKelasId); });
+}
+function _openModalDaftarAdmin(presetKelasId) {
   ['da_namaIndo','da_namaMandarin','da_hpMurid','da_hpOrtu','da_tempatLahir','da_alamat'].forEach(function(id){document.getElementById(id).value='';});
   ['da_tanggalLahir'].forEach(function(id){document.getElementById(id).value='';});
   document.getElementById('da_tanggalJoin').value=new Date().toISOString().split('T')[0];
@@ -2987,6 +3007,9 @@ async function populateKelasDropdownMurid(selectedKelasId) {
 }
 
 function openModalTambahMurid() {
+  izinTambahMurid().then(function(ok){ if (!ok) { pesanTambahMuridTerkunci(); return; } _openModalTambahMurid(); });
+}
+function _openModalTambahMurid() {
   editingMuridId=null;
   document.getElementById('modalMuridTitle').textContent='Tambah Murid';
   document.getElementById('mm_id').value='';
