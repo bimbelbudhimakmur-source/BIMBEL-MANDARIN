@@ -1855,13 +1855,24 @@ async function loadKelasLeader() {
   const jilid = jilidFilterEl.value;
   const tingkat = tingkatFilterEl.value;
   container.innerHTML = '<div style="padding:20px;color:#6b7280">⏳ Memuat...</div>';
-  let q = db.from('kelas').select('*, guru:guru_id(nama_lengkap), enrollment(id,is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,status))').eq('is_active', true).order('kode_kelas');
+  let q = db.from('kelas').select('*, guru:guru_id(nama_lengkap), enrollment(id,is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,status))').or('is_active.eq.true,menunggu_semester.eq.true').order('kode_kelas');
   if (activeProgramId) q = q.eq('program_id', activeProgramId);
   if (isMandarin && jilid !== '') q = q.eq('jilid', parseInt(jilid));
   if (!isMandarin && tingkat) q = q.like('nama_level', tingkat+'%');
   const { data } = await q;
   if (!data?.length) { container.innerHTML = '<div style="padding:32px;text-align:center;color:#6b7280">Tidak ada kelas aktif</div>'; return; }
-  container.innerHTML = data.map(k => {
+  // pendaftar baru (belum resmi) per kelas semester baru
+  const pendPer = {};
+  const idsBaru = data.filter(k => k.menunggu_semester).map(k => k.id);
+  if (idsBaru.length) {
+    const pr = await db.from('pendaftaran').select('kelas_dipilih,nama_lengkap,nama_mandarin,pembayaran_ok').eq('status','pending').eq('semester_baru', true).in('kelas_dipilih', idsBaru).order('created_at');
+    (pr.data || []).forEach(x => { (pendPer[x.kelas_dipilih] = pendPer[x.kelas_dipilih] || []).push(x); });
+  }
+  const kelasLama = data.filter(k => !k.menunggu_semester);
+  const kelasBaru = data.filter(k => k.menunggu_semester);
+  const sekatL = (judul, sub, warna, bg) => `<div style="margin:16px 0 10px;padding:10px 16px;background:${bg};border-left:5px solid ${warna};border-radius:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><strong style="color:${warna};font-size:14px">${judul}</strong><span style="font-size:12px;color:#6b7280">${sub}</span></div>`;
+  const calonBaru = kelasBaru.reduce((n, k) => n + (k.enrollment||[]).filter(e => e.is_active && e.siswa?.status !== false).length + (pendPer[k.id]||[]).length, 0);
+  const renderKartu = k => {
     const murid = (k.enrollment||[]).filter(e => e.is_active && e.siswa?.status !== false);
     const hari  = k.hari_belajar === '135' ? 'Sen·Rab·Jum' : k.hari_belajar === '246' ? 'Sel·Kam·Sab' : (k.hari_belajar || '—');
     const jam   = k.sesi === 'sore' ? '16:00–17:45' : k.sesi === 'malam' ? '18:00–19:45' : (k.sesi || '');
@@ -1875,18 +1886,21 @@ async function loadKelasLeader() {
         </div>
         <div style="display:flex;align-items:center;gap:16px">
           <span style="font-size:13px;color:#6b7280">${k.guru?.nama_lengkap||'—'} · ${hari} · ${jam}</span>
-          <span style="font-size:13px;font-weight:600">${murid.length} murid aktif</span>
+          <span style="font-size:13px;font-weight:600">${k.menunggu_semester ? (murid.length + (pendPer[k.id]||[]).length) + ' calon murid' : murid.length + ' murid aktif'}</span>
           <span style="color:#9ca3af">▼</span>
         </div>
       </summary>
       <div style="border-top:1px solid #f3f4f6;padding:0 18px 14px">
         <table class="table" style="margin-top:10px">
           <thead><tr><th>No. Induk</th><th>Nama Murid</th>${isMandarin ? '<th>Nama Mandarin</th>' : ''}<th>Status</th></tr></thead>
-          <tbody>${rows}</tbody>
+          <tbody>${rows}${(pendPer[k.id]||[]).map(d => `<tr><td>—</td><td><strong>${d.nama_lengkap}</strong></td>${isMandarin ? `<td>${d.nama_mandarin || '—'}</td>` : ''}<td>${d.pembayaran_ok ? '<span class="badge badge-green">Pembayaran disetujui</span>' : '<span class="badge badge-yellow">Menunggu pembayaran</span>'} <span style="font-size:11px;color:#b45309">belum resmi</span></td></tr>`).join('')}</tbody>
         </table>
       </div>
     </details>`;
-  }).join('');
+  };
+  container.innerHTML =
+    (kelasLama.length ? sekatL('📚 KELAS LAMA (BERJALAN)', kelasLama.length + ' kelas aktif', '#880E4F', '#fdf2f8') + kelasLama.map(renderKartu).join('') : '')
+    + (kelasBaru.length ? sekatL('🕒 KELAS SEMESTER BARU', kelasBaru.length + ' kelas · ' + calonBaru + ' calon murid — belum resmi, aktif otomatis saat semester dimulai', '#b45309', '#fffbeb') + kelasBaru.map(renderKartu).join('') : '');
 }
 
 // ============================================
