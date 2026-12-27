@@ -2452,6 +2452,16 @@ async function loadKelas() {
     if (isMandarin && jf) q=q.eq('jilid',jf);
     if (!isMandarin && tf) q=q.like('nama_level',tf+'%');
     allKelas=(await q).data||[];
+    // jumlah pendaftar baru (belum resmi) per kelas semester baru
+    try {
+      var idsBaru = allKelas.filter(function(k){ return k.menunggu_semester; }).map(function(k){ return k.id; });
+      var cntP = {};
+      if (idsBaru.length) {
+        var pr = await db.from('pendaftaran').select('kelas_dipilih').eq('status','pending').eq('semester_baru',true).in('kelas_dipilih', idsBaru);
+        (pr.data||[]).forEach(function(x){ cntP[x.kelas_dipilih] = (cntP[x.kelas_dipilih]||0) + 1; });
+      }
+      allKelas.forEach(function(k){ k._pendaftar = cntP[k.id] || 0; });
+    } catch(e2) {}
     renderKelas(allKelas);
   } catch(e) { console.error('loadKelas:',e); }
 }
@@ -2494,8 +2504,29 @@ function renderKelas(list) {
   var tbody=document.getElementById('tableKelas');
   if (!list.length) { tbody.innerHTML='<tr><td colspan="9" style="text-align:center;padding:40px;color:#6b7280">Belum ada kelas</td></tr>'; return; }
   var html='';
-  for (var i=0;i<list.length;i++) {
-    var k=list[i];
+  var kelasLama = list.filter(function(k){ return !k.menunggu_semester; })
+    .sort(function(a,b){ return (b.is_active!==false) - (a.is_active!==false); });
+  var kelasBaru = list.filter(function(k){ return k.menunggu_semester; });
+  var urut = kelasLama.concat(kelasBaru);
+  var totBaruCalon = 0;
+  kelasBaru.forEach(function(k){
+    totBaruCalon += (k.enrollment ? k.enrollment.filter(function(e){ return e.is_active && e.siswa && e.siswa.status !== false; }).length : 0) + (k._pendaftar||0);
+  });
+  var sekat = function(judul, sub, warna, bg){
+    return '<tr><td colspan="9" style="padding:0;border:0"><div style="margin:14px 0 6px;padding:10px 16px;background:'+bg+';border-left:5px solid '+warna+';border-radius:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
+      +'<strong style="color:'+warna+';font-size:14px;letter-spacing:.3px">'+judul+'</strong><span style="font-size:12px;color:#6b7280">'+sub+'</span></div></td></tr>';
+  };
+  var sudahSekatLama = false, sudahSekatBaru = false;
+  for (var i=0;i<urut.length;i++) {
+    var k=urut[i];
+    if (!k.menunggu_semester && !sudahSekatLama) {
+      sudahSekatLama = true;
+      html += sekat('📚 KELAS LAMA (BERJALAN)', kelasLama.length+' kelas — kelas yang sedang/pernah berjalan semester ini', '#880E4F', '#fdf2f8');
+    }
+    if (k.menunggu_semester && !sudahSekatBaru) {
+      sudahSekatBaru = true;
+      html += sekat('🕒 KELAS SEMESTER BARU', kelasBaru.length+' kelas · '+totBaruCalon+' calon murid — belum resmi, aktif otomatis saat semester dimulai', '#b45309', '#fffbeb');
+    }
     var hari = (k.hari_belajar==='135') ? 'Sen·Rab·Jum' : (k.hari_belajar==='246') ? 'Sel·Kam·Sab' : (k.hari_belajar || '—');
     var jam = (k.sesi==='sore') ? '16:00–17:45' : (k.sesi==='malam') ? '18:00–19:45' : (k.sesi || '');
     // is_active = keanggotaan di kelas; siswa.status = status aktif murid itu sendiri.
@@ -2504,7 +2535,8 @@ function renderKelas(list) {
     var cnt   = k.enrollment ? k.enrollment.filter(function(e){ return e.is_active && e.siswa && e.siswa.status !== false; }).length : 0;
     var total = k.enrollment ? k.enrollment.filter(function(e){ return !e.has_determination; }).length : 0;
     var muridCell = '<strong>'+cnt+'</strong>/<span style="color:#9ca3af">'+total+'</span>';
-    html += '<tr>'
+    if (k.menunggu_semester) muridCell = '<strong>'+cnt+'</strong> murid lama<br><small style="color:#b45309">+ '+(k._pendaftar||0)+' pendaftar baru</small>';
+    html += '<tr'+(k.menunggu_semester ? ' style="background:#fffdf5"' : '')+'>'
       +'<td><input type="checkbox" class="row-checkbox chk-kelas" value="'+k.id+'" onchange="updateBulkKelas()"></td>'
       +'<td><span class="table-link" onclick="viewKelasStudents(\''+k.id+'\',\''+k.kode_kelas+'\')"><strong style="font-family:monospace">'+k.kode_kelas+'</strong></span></td>'
       +'<td>'+(k.guru?k.guru.nama_lengkap:'—')+'</td>'
