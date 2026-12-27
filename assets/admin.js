@@ -229,6 +229,7 @@ function switchTab(tab) {
   var _sbEl = document.querySelector('[data-tab="'+_sbTab+'"]'); if (_sbEl) _sbEl.classList.add('active');
   pasangBarInbox(tab);
   if (tab==='checklist') loadChecklist();
+  if (tab==='kelasbaru') KelasBaru.muat('kbBox',{badgeId:'badgeKelasBaru'});
   if (tab==='register')   loadPendaftaran();
   if (tab==='reregister') loadRR().then(function(){ initDU(); });
   if (tab==='kelengkapan') loadKelengkapan();
