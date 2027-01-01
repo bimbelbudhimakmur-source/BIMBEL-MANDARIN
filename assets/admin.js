@@ -2195,6 +2195,15 @@ function renderDUWarnAdmin() {
     + '<details style="margin-top:4px"><summary style="cursor:pointer">Lihat per kelas</summary><div style="margin-top:4px">' + Object.keys(perKelas).sort().map(function(k){ return k + ': ' + perKelas[k] + ' murid'; }).join('<br>') + '</div></details></div>';
 }
 
+
+// Label NEW: murid yang mendaftar untuk semester kelas ini (bukan murid lama yang naik/tinggal)
+function badgeNew(siswa, kelas) {
+  if (!siswa || !kelas || !siswa.periode_daftar_tahun || !kelas.periode_mulai_tahun) return '';
+  var d = siswa.periode_daftar_tahun * 2 + (siswa.periode_daftar_semester || 1);
+  var m = kelas.periode_mulai_tahun * 2 + (kelas.periode_mulai_semester || 1);
+  return d >= m ? '<span title="Murid baru semester ini" style="display:inline-block;vertical-align:top;position:relative;top:-3px;margin-right:5px;padding:0 4px;font-size:9px;font-weight:800;line-height:14px;letter-spacing:.5px;color:#fff;background:#dc2626;border-radius:3px">NEW</span>' : '';
+}
+
 async function renderDU() {
   var tbody = document.getElementById('tableDU');
   if (!tbody) return;
@@ -2246,7 +2255,7 @@ async function renderDU() {
   list.forEach(function(s){
     var k = getAktifEnrollmentRR(s).kelas;
     html += '<tr><td style="font-family:monospace">'+s.nomor_induk+'</td>'
-      + '<td><strong>'+s.nama_lengkap+'</strong></td>'
+      + '<td>'+badgeNew(s, kelasIds[k.id])+'<strong>'+s.nama_lengkap+'</strong></td>'
       + '<td style="color:#6b7280">'+(s.nama_mandarin||'—')+'</td>'
       + '<td style="font-family:monospace">'+k.kode_kelas+'</td>'
       + '<td>'+(s.telepon_ortu||s.telepon||'—')+'</td>'

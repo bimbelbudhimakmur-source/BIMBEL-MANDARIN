@@ -5,6 +5,8 @@
 // ============================================================
 (function () {
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var NEWB = '<span title="Murid baru semester ini" style="display:inline-block;vertical-align:top;position:relative;top:-3px;margin-right:5px;padding:0 4px;font-size:9px;font-weight:800;line-height:14px;letter-spacing:.5px;color:#fff;background:#dc2626;border-radius:3px">NEW</span>';
+  function isNew(sw, k) { if (!sw || !sw.periode_daftar_tahun) return false; return sw.periode_daftar_tahun * 2 + (sw.periode_daftar_semester || 1) >= (k.periode_mulai_tahun || 0) * 2 + (k.periode_mulai_semester || 1); }
   var busy = {};
 
   async function muat(boxId, opt) {
@@ -14,7 +16,7 @@
     busy[boxId] = true;
     try {
       var kq = db.from('kelas')
-        .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,periode_mulai_tahun,periode_mulai_semester,program_id,guru:guru_id(nama_lengkap),enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status))')
+        .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,periode_mulai_tahun,periode_mulai_semester,program_id,guru:guru_id(nama_lengkap),enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status,periode_daftar_tahun,periode_daftar_semester))')
         .eq('menunggu_semester', true).order('jilid', { nullsFirst: true }).order('kode_kelas');
       if (typeof activeProgramId !== 'undefined' && activeProgramId) kq = kq.eq('program_id', activeProgramId);
       var kr = await kq;
@@ -50,7 +52,7 @@
         var no = 0;
         lama.forEach(function (s) {
           no++;
-          blokKelas += '<tr><td>' + no + '</td><td><strong>' + esc(s.nama_lengkap) + '</strong></td><td>' + esc(s.nama_mandarin || '—') + '</td><td>' + esc(s.telepon || '—') + '</td><td>' + esc(s.telepon_ortu || '—') + '</td>'
+          blokKelas += '<tr><td>' + no + '</td><td>' + (isNew(s, k) ? NEWB : '') + '<strong>' + esc(s.nama_lengkap) + '</strong></td><td>' + esc(s.nama_mandarin || '—') + '</td><td>' + esc(s.telepon || '—') + '</td><td>' + esc(s.telepon_ortu || '—') + '</td>'
             + '<td style="font-size:12px;color:#6b7280">No. Induk ' + esc(s.nomor_induk || '—') + '</td><td><span class="badge badge-green">Murid lama (kenaikan/tinggal)</span></td></tr>';
         });
         baru.forEach(function (d) {
@@ -58,7 +60,7 @@
           var ttl = [d.tempat_lahir, d.tanggal_lahir ? new Date(d.tanggal_lahir).toLocaleDateString('id-ID') : ''].filter(function (x) { return x && x !== '.'; }).join(', ');
           var metode = d.metode_bayar === 'cash' ? '💵 Cash' : d.metode_bayar === 'transfer' ? '🏦 Transfer' : '';
           var info = [ttl && ('TTL: ' + ttl), (d.alamat && d.alamat !== '.') ? ('Alamat: ' + d.alamat) : '', 'Daftar ' + new Date(d.created_at).toLocaleDateString('id-ID'), metode].filter(Boolean).map(esc).join('<br>');
-          blokKelas += '<tr><td>' + no + '</td><td><strong>' + esc(d.nama_lengkap) + '</strong></td><td>' + esc(d.nama_mandarin || '—') + '</td><td>' + esc(d.telepon || '—') + '</td><td>' + esc(d.telepon_ortu || '—') + '</td>'
+          blokKelas += '<tr><td>' + no + '</td><td>' + NEWB + '<strong>' + esc(d.nama_lengkap) + '</strong></td><td>' + esc(d.nama_mandarin || '—') + '</td><td>' + esc(d.telepon || '—') + '</td><td>' + esc(d.telepon_ortu || '—') + '</td>'
             + '<td style="font-size:12px;color:#6b7280">' + info + '</td><td>'
             + (d.pembayaran_ok ? '<span class="badge badge-green">✅ Pembayaran disetujui</span>' : '<span class="badge badge-yellow">⏳ Menunggu pembayaran</span>')
             + '<div style="font-size:11px;color:#b45309;margin-top:2px">Belum resmi terdata</div></td></tr>';
