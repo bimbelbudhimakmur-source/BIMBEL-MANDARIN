@@ -325,7 +325,7 @@ async function loadChecklist() {
     // murid aktif: sudah di kelas baru (diarahkan) vs masih di kelas lama (belum diarahkan)
     var sAll = [];
     for (var from = 0; ; from += 1000) {
-      var sr = await db.from('siswa').select('id,enrollment(is_active,kelas:kelas_id(program_id,menunggu_semester))').eq('status', true).order('id').range(from, from + 999);
+      var sr = await db.from('siswa').select('id,periode_daftar_tahun,periode_daftar_semester,enrollment(is_active,kelas:kelas_id(program_id,menunggu_semester,periode_mulai_tahun,periode_mulai_semester))').eq('status', true).order('id').range(from, from + 999);
       if (sr.error || !sr.data) break;
       sAll = sAll.concat(sr.data);
       if (sr.data.length < 1000) break;
@@ -334,7 +334,7 @@ async function loadChecklist() {
     sAll.forEach(function(s){
       var ae = (s.enrollment||[]).find(function(e){ return e.is_active && e.kelas && (!activeProgramId || e.kelas.program_id === activeProgramId); });
       if (!ae) return;
-      if (ae.kelas.menunggu_semester) muridIds.push(s.id); else belumDiarahkan++;
+      if (ae.kelas.menunggu_semester) { if (!badgeNew(s, ae.kelas)) muridIds.push(s.id); } else belumDiarahkan++;   // murid baru tidak ikut daftar ulang
     });
     var duBiaya = 0, tagLapor = 0, tagLunas = 0, tagTot = 0;
     if (pg.tahun) {
@@ -364,7 +364,7 @@ async function loadChecklist() {
     var mk = function(k){ return 'cl_'+(pg.tahun||0)+'_'+(pg.semester||0)+'_'+k; };
 
     var h2 = '';
-    h2 += '<div style="padding:12px 16px;background:#fdf2f8;border-radius:10px;font-size:14px">Semester baru yang sedang disiapkan: <b>'+per+'</b> · '+baru.length+' kelas baru · '+n+' murid sudah di kelas baru · '+belumDiarahkan+' murid aktif belum diarahkan</div>';
+    h2 += '<div style="padding:12px 16px;background:#fdf2f8;border-radius:10px;font-size:14px">Semester baru yang sedang disiapkan: <b>'+per+'</b> · '+baru.length+' kelas baru · '+n+' murid lama di kelas baru · '+belumDiarahkan+' murid aktif belum diarahkan</div>';
     h2 += sec('A. PERSIAPAN');
     h2 += row(1, set[mk('raport')]==='true', 'Raport, penilaian (termasuk keputusan 升/留), dan gaji semester ini selesai', 'Tandai manual setelah semuanya beres. Penempatan kelas baru mengikuti keputusan di raport.', manual(mk('raport'), 'Sudah selesai'));
     h2 += row(2, baru.length > 0, 'Kelas semester baru sudah dibuat admin', baru.length ? baru.length+' kelas semester baru sudah terdaftar.' : 'Belum ada. Buat lewat Data Kelas → Tambah Kelas (status Semester Baru).', go('kelas','Buka Data Kelas'));
@@ -376,7 +376,7 @@ async function loadChecklist() {
     h2 += row(6, kurang.length === 0 && Object.keys(jilidDipakai).length > 0, 'Biaya daftar ulang sudah diatur Bendahara', kurang.length ? 'Belum diatur / Rp 0 untuk: <b>'+kurang.join(', ')+'</b>. Minta Bendahara mengisinya di Setting Biaya.' : 'Semua jilid kelas baru sudah punya biaya.', '');
     h2 += row(7, !!pg.tahun, 'Periode pendaftaran ulang sudah diatur', 'Sekarang: <b>'+per+'</b>. Pastikan ini semester BARU yang akan dimulai.', go('reregister','Buka Pendaftaran Ulang'));
     h2 += row(8, pg.guru_boleh === true, 'Akses guru untuk Pendaftaran Ulang dibuka', 'Guru kelas baru mencentang Biaya / Buku / Raport untuk murid kelasnya. Sebaiknya dibuka setelah langkah 4 selesai.', '<label style="font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" '+(pg.guru_boleh?'checked ':'')+'onchange="toggleClGuruDU(this)"> Buka untuk guru</label>');
-    h2 += row(9, n > 0 && duBiaya >= n, 'Biaya dicentang guru untuk semua murid', duBiaya+' dari '+n+' murid sudah dicentang Biaya.', go('reregister','Pantau'));
+    h2 += row(9, n > 0 && duBiaya >= n, 'Biaya dicentang guru untuk semua murid', duBiaya+' dari '+n+' murid lama sudah dicentang Biaya (murid baru otomatis lunas saat daftar).', go('reregister','Pantau'));
     h2 += row(10, tagTot > 0 && tagLunas >= duBiaya && duBiaya > 0, 'Bendahara sudah mengonfirmasi uang per kelas', tagLunas+' murid sudah dikonfirmasi · <b>'+tagLapor+'</b> murid menunggu konfirmasi Bendahara.', '');
     h2 += sec('D. PENUTUPAN');
     h2 += row(11, set[mk('tutup')]==='true', 'Kelas lama yang tidak dipakai sudah dinonaktifkan/diarsipkan', 'Tandai manual setelah semester baru berjalan.', manual(mk('tutup'), 'Sudah beres'));
@@ -2229,13 +2229,14 @@ async function renderDU() {
     return ka === kb ? a.nama_lengkap.localeCompare(b.nama_lengkap) : (ka < kb ? -1 : 1);
   });
 
+  list.forEach(function(s){ s._auto = !!badgeNew(s, kelasIds[getAktifEnrollmentRR(s).kelas.id]); });   // murid baru: biaya & raport sudah beres saat daftar
   var seq = ++duSeq;
   tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#6b7280">⏳ Memuat...</td></tr>';
   duMap = {};
   try {
     for (var i = 0; i < list.length; i += 100) {
       var ids = list.slice(i, i + 100).map(function(s){ return s.id; });
-      var r = await db.from('daftar_ulang').select('siswa_id,biaya,buku,raport')
+      var r = await db.from('daftar_ulang').select('siswa_id,biaya,buku,raport,metode_bayar')
         .eq('tahun', duPeriode.tahun).eq('semester', duPeriode.semester).in('siswa_id', ids);
       if (r.error) throw new Error(r.error.message);
       (r.data || []).forEach(function(x){ duMap[x.siswa_id] = x; });
@@ -2249,17 +2250,22 @@ async function renderDU() {
 
   function cb(sid, f) {
     var v = duMap[sid] && duMap[sid][f];
-    return '<td style="text-align:center"><input type="checkbox" style="width:18px;height:18px;cursor:pointer" '+(v?'checked':'')+' onchange="toggleDU(\''+sid+'\',\''+f+'\',this)"></td>';
+    var mt = (f === 'biaya' && v && duMap[sid].metode_bayar) ? '<div style="font-size:10px;font-weight:700;color:'+(duMap[sid].metode_bayar==='transfer'?'#1d4ed8':'#166534')+'">'+(duMap[sid].metode_bayar==='transfer'?'🏦 TF':'💵 CASH')+'</div>' : '';
+    return '<td style="text-align:center"><input type="checkbox" style="width:18px;height:18px;cursor:pointer" '+(v?'checked':'')+' onchange="toggleDU(\''+sid+'\',\''+f+'\',this)">'+mt+'</td>';
   }
+  function cbAuto() {
+    return '<td style="text-align:center"><input type="checkbox" checked disabled style="width:18px;height:18px"><div style="font-size:9px;color:#16a34a;font-weight:700">lunas saat daftar</div></td>';
+  }
+  var hmap = await Tagihan.hanteiMap(list.map(function(s){ return s.id; }));
   var html = '';
   list.forEach(function(s){
     var k = getAktifEnrollmentRR(s).kelas;
     html += '<tr><td style="font-family:monospace">'+s.nomor_induk+'</td>'
-      + '<td>'+badgeNew(s, kelasIds[k.id])+'<strong>'+s.nama_lengkap+'</strong></td>'
+      + '<td>'+badgeNew(s, kelasIds[k.id])+'<strong>'+s.nama_lengkap+'</strong>'+(s._auto ? '' : Tagihan.chipHantei(hmap[s.id]))+'</td>'
       + '<td style="color:#6b7280">'+(s.nama_mandarin||'—')+'</td>'
       + '<td style="font-family:monospace">'+k.kode_kelas+'</td>'
       + '<td>'+(s.telepon_ortu||s.telepon||'—')+'</td>'
-      + cb(s.id,'biaya') + cb(s.id,'buku') + cb(s.id,'raport') + '</tr>';
+      + (s._auto ? cbAuto() : cb(s.id,'biaya')) + cb(s.id,'buku') + (s._auto ? cbAuto() : cb(s.id,'raport')) + '</tr>';
   });
   tbody.innerHTML = html;
   window._duList = list;
@@ -2268,7 +2274,7 @@ async function renderDU() {
 
 function updateDUSummary() {
   var list = window._duList || [], c = { biaya: 0, buku: 0, raport: 0 };
-  list.forEach(function(s){ var x = duMap[s.id]; if (x) { if (x.biaya) c.biaya++; if (x.buku) c.buku++; if (x.raport) c.raport++; } });
+  list.forEach(function(s){ var x = duMap[s.id]; if (s._auto) { c.biaya++; c.raport++; } if (x) { if (!s._auto && x.biaya) c.biaya++; if (x.buku) c.buku++; if (!s._auto && x.raport) c.raport++; } });
   function card(label, n) {
     var done = list.length && n === list.length;
     return '<div style="background:'+(done?'#dcfce7':'#f3f4f6')+';color:'+(done?'#16a34a':'#374151')+';border-radius:10px;padding:8px 16px;min-width:120px"><div style="font-size:18px;font-weight:700">'+n+' / '+list.length+'</div><div style="font-size:12px">'+label+'</div></div>';
@@ -2282,7 +2288,14 @@ async function toggleDU(siswaId, field, el) {
     if (!duUserId) { var u = await db.auth.getUser(); duUserId = u.data && u.data.user ? u.data.user.id : null; }
     var row = { siswa_id: siswaId, tahun: duPeriode.tahun, semester: duPeriode.semester, updated_by: duUserId, updated_at: new Date().toISOString() };
     row[field] = val;
+    if (field === 'biaya' && val) {
+      var _s = (window._duList || []).find(function(x){ return x.id === siswaId; });
+      var mt = await Tagihan.pilihMetode(_s ? _s.nama_lengkap : '');
+      if (!mt) { el.checked = false; return; }
+      row.metode_bayar = mt;
+    }
     if (field === 'biaya' && !val) {
+      row.metode_bayar = null;
       var hs = await Tagihan.sinkronBiayaDU(siswaId, false, duPeriode);
       if (hs === 'lunas') { el.checked = true; alert('Biaya ini sudah DITERIMA Bendahara, jadi tidak bisa dilepas dari sini. Minta Bendahara melakukan Batal Lunas.'); return; }
     }
@@ -2290,10 +2303,11 @@ async function toggleDU(siswaId, field, el) {
     if (r.error) throw new Error(r.error.message);
     if (field === 'biaya' && val) {
       try { await Tagihan.sinkronBiayaDU(siswaId, true, duPeriode); }
-      catch (e2) { await db.from('daftar_ulang').upsert({ siswa_id: siswaId, tahun: duPeriode.tahun, semester: duPeriode.semester, biaya: false }, { onConflict: 'siswa_id,tahun,semester' }); throw new Error('Tagihan tidak terbit: ' + e2.message); }
+      catch (e2) { await db.from('daftar_ulang').upsert({ siswa_id: siswaId, tahun: duPeriode.tahun, semester: duPeriode.semester, biaya: false, metode_bayar: null }, { onConflict: 'siswa_id,tahun,semester' }); throw new Error('Tagihan tidak terbit: ' + e2.message); }
     }
     duMap[siswaId] = duMap[siswaId] || { biaya: false, buku: false, raport: false };
     duMap[siswaId][field] = val;
+    if (field === 'biaya') { duMap[siswaId].metode_bayar = val ? row.metode_bayar : null; renderDU(); return; }
     updateDUSummary();
   } catch (e) {
     el.checked = !val;

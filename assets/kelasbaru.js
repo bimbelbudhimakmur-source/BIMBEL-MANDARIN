@@ -7,6 +7,20 @@
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var NEWB = '<span title="Murid baru semester ini" style="display:inline-block;vertical-align:top;position:relative;top:-3px;margin-right:5px;padding:0 4px;font-size:9px;font-weight:800;line-height:14px;letter-spacing:.5px;color:#fff;background:#dc2626;border-radius:3px">NEW</span>';
   function isNew(sw, k) { if (!sw || !sw.periode_daftar_tahun) return false; return sw.periode_daftar_tahun * 2 + (sw.periode_daftar_semester || 1) >= (k.periode_mulai_tahun || 0) * 2 + (k.periode_mulai_semester || 1); }
+  var CHIP_N = '<span title="Keputusan raport semester lalu: naik" style="display:inline-block;margin-left:6px;padding:0 5px;font-size:10px;font-weight:700;line-height:15px;border-radius:3px;background:#dcfce7;color:#166534">升 Naik</span>';
+  var CHIP_T = '<span title="Keputusan raport semester lalu: tinggal" style="display:inline-block;margin-left:6px;padding:0 5px;font-size:10px;font-weight:700;line-height:15px;border-radius:3px;background:#fee2e2;color:#991b1b">留 Tinggal</span>';
+  function chipH(m, id) { var h = m[id]; return h === '升班' ? CHIP_N : h === '留班' ? CHIP_T : ''; }
+  async function hanteiMap(ids) {
+    var m = {};
+    try {
+      for (var i = 0; i < ids.length; i += 200) {
+        var r = await db.rpc('hantei_terakhir', { p_ids: ids.slice(i, i + 200) });
+        if (r.error) break;
+        (r.data || []).forEach(function (x) { m[x.siswa_id] = x.hantei; });
+      }
+    } catch (e) {}
+    return m;
+  }
   var busy = {};
 
   async function muat(boxId, opt) {
@@ -29,6 +43,7 @@
         if (pr.error) throw new Error('Data pendaftar: ' + pr.error.message);
         pend = pr.data || [];
       }
+      var hm = await hanteiMap([].concat.apply([], kelas.map(function (k) { return (k.enrollment || []).filter(function (e) { return e.is_active && e.siswa; }).map(function (e) { return e.siswa.id; }); })));
       var total = 0, totLama = 0, totBaru = 0, totOk = 0, html = '';
       var blokKelas = '';
       kelas.forEach(function (k) {
@@ -52,7 +67,7 @@
         var no = 0;
         lama.forEach(function (s) {
           no++;
-          blokKelas += '<tr><td>' + no + '</td><td>' + (isNew(s, k) ? NEWB : '') + '<strong>' + esc(s.nama_lengkap) + '</strong></td><td>' + esc(s.nama_mandarin || '—') + '</td><td>' + esc(s.telepon || '—') + '</td><td>' + esc(s.telepon_ortu || '—') + '</td>'
+          blokKelas += '<tr><td>' + no + '</td><td>' + (isNew(s, k) ? NEWB : '') + '<strong>' + esc(s.nama_lengkap) + '</strong>' + (isNew(s, k) ? '' : chipH(hm, s.id)) + '</td><td>' + esc(s.nama_mandarin || '—') + '</td><td>' + esc(s.telepon || '—') + '</td><td>' + esc(s.telepon_ortu || '—') + '</td>'
             + '<td style="font-size:12px;color:#6b7280">No. Induk ' + esc(s.nomor_induk || '—') + '</td><td><span class="badge badge-green">Murid lama (kenaikan/tinggal)</span></td></tr>';
         });
         baru.forEach(function (d) {

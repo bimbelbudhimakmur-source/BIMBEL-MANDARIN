@@ -147,56 +147,6 @@
 
 
   // Dipanggil saat centang "Biaya" daftar ulang diubah (guru / admin).
-  // centang=true -> tagihan terbit/diperbarui (menunggu konfirmasi Bendahara); false -> tagihan dicabut kalau belum lunas.
-  // return: 'ok' | 'lunas' (sudah diterima Bendahara, tidak bisa dicabut) | 'tidak_ada'
-  async function sinkronBiayaDU(siswaId, centang, periode) {
-    if (!centang) {
-      var c = await db.rpc('tagihan_du_cabut', { p_siswa: siswaId, p_tahun: periode.tahun, p_sem: periode.semester });
-      if (c.error) throw new Error(c.error.message);
-      return c.data;
-    }
-    var en = await db.from('enrollment').select('is_active,kelas:kelas_id(id,jilid,nama_level,program_id)').eq('siswa_id', siswaId).eq('is_active', true);
-    var ae = (en.data || []).find(function (e) { return e.kelas; });
-    if (!ae) throw new Error('Murid belum punya kelas aktif');
-    var k = ae.kelas, jilid = k.jilid, catatan = null;   // tarif mengikuti jilid KELAS TEMPAT MURID SEKARANG (kelas semester baru)
-    var tarif = await muatTarif();
-    var user = (await db.auth.getUser()).data.user;
-    var ids = items.map(function (i) { return i.siswa_id; });
-    var existing = {};
-    for (var i = 0; i < ids.length; i += 100) {
-      var r = await db.from('tagihan').select('siswa_id,status').eq('jenis', 'daftar_ulang').eq('tahun', periode.tahun).eq('semester', periode.semester).in('siswa_id', ids.slice(i, i + 100));
-      if (r.error) throw new Error(r.error.message);
-      (r.data || []).forEach(function (x) { existing[x.siswa_id] = x.status; });
-    }
-    var rows = [], baru = 0, diperbarui = 0, lunas = 0, tanpaTarif = {};
-    items.forEach(function (it) {
-      if (existing[it.siswa_id] === 'lunas') { lunas++; return; }
-      var h = hitung(tarif, 'daftar_ulang', it.level);
-      if (!h.total) tanpaTarif[h.label] = true;
-      if (existing[it.siswa_id]) diperbarui++; else baru++;
-      var cat = [h.catatan, it.catatan].filter(Boolean).join(' · ') || null;
-      rows.push({
-        siswa_id: it.siswa_id, kelas_id: it.kelas.id || null, program_id: it.kelas.program_id || null, jenis: 'daftar_ulang',
-        tahun: periode.tahun, semester: periode.semester, level_label: h.label, rincian: h.rincian, total: h.total,
-        catatan: cat, dibuat_oleh: user ? user.id : null, updated_at: new Date().toISOString()
-      });
-    });
-    for (var k = 0; k < rows.length; k += 100) {
-      var u = await db.from('tagihan').upsert(rows.slice(k, k + 100), { onConflict: 'siswa_id,jenis,tahun,semester' });
-      if (u.error) throw new Error(u.error.message);
-    }
-    return { baru: baru, diperbarui: diperbarui, lunas: lunas, tanpaTarif: Object.keys(tanpaTarif) };
-  }
-
-  // Hitung ulang 1 tagihan 'belum' memakai tarif terbaru (dipakai bendahara)
-  async function hitungUlang(row, level) {
-    var tarif = await muatTarif();
-    var h = hitung(tarif, row.jenis, level);
-    var u = await db.from('tagihan').update({ level_label: h.label, rincian: h.rincian, total: h.total, catatan: h.catatan, updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'belum');
-    if (u.error) throw new Error(u.error.message);
-    return h;
-  }
-
 
   // Dipanggil saat centang "Biaya" daftar ulang diubah (guru / admin).
   // centang=true -> tagihan terbit/diperbarui (menunggu konfirmasi Bendahara); false -> tagihan dicabut kalau belum lunas.
@@ -210,21 +160,53 @@
     var en = await db.from('enrollment').select('is_active,kelas:kelas_id(id,jilid,nama_level,program_id)').eq('siswa_id', siswaId).eq('is_active', true);
     var ae = (en.data || []).find(function (e) { return e.kelas; });
     if (!ae) throw new Error('Murid belum punya kelas aktif');
-    var k = ae.kelas, jilid = k.jilid, catatan = null;
-    if (jilid !== null && jilid !== undefined) {
-      var hr = await db.from('penilaian_perilaku').select('hantei,updated_at').eq('siswa_id', siswaId).not('hantei', 'is', null).order('updated_at', { ascending: false }).limit(1);
-      var hn = hr.data && hr.data[0] ? hr.data[0].hantei : '';
-      if (hn === '升班') { jilid = Math.min(12, Number(jilid) + 1); catatan = '升班 → jilid tujuan'; }
-      else if (hn === '留班') { catatan = '留班 → jilid sama'; }
-      else { catatan = 'Penentuan 升/留 belum ada, dihitung jilid saat ini'; }
-    }
+    var k = ae.kelas;   // tarif mengikuti jilid KELAS TEMPAT MURID SEKARANG (kelas semester baru); 升/留 sudah diselesaikan saat penempatan
     var tarif = await muatTarif();
-    var h = hitung(tarif, 'daftar_ulang', { jilid: jilid, nama_level: k.nama_level });
-    var cat = [h.catatan, catatan].filter(Boolean).join(' · ') || null;
+    var h = hitung(tarif, 'daftar_ulang', { jilid: k.jilid, nama_level: k.nama_level });
+    var cat = h.catatan || null;
     var r = await db.rpc('tagihan_du_terbit', { p_siswa: siswaId, p_kelas: k.id, p_program: k.program_id || null, p_tahun: periode.tahun, p_sem: periode.semester, p_label: h.label, p_rincian: h.rincian, p_total: h.total, p_catatan: cat });
     if (r.error) throw new Error(r.error.message);
     return r.data;
   }
 
-  window.Tagihan = { sinkronBiayaDU: sinkronBiayaDU, periodeSekarang: periodeSekarang, periodeAktif: periodeAktif, periodeDariTanggal: periodeDariTanggal, muatTarif: muatTarif, hitung: hitung, terbitkanPendaftaran: terbitkanPendaftaran, terbitkanDaftarUlang: terbitkanDaftarUlang, hitungUlang: hitungUlang };
+  function chipHantei(h) {
+    if (h === '升班') return '<span title="Keputusan raport semester lalu: naik" style="display:inline-block;margin-left:6px;padding:0 5px;font-size:10px;font-weight:700;line-height:15px;border-radius:3px;background:#dcfce7;color:#166534">升 Naik</span>';
+    if (h === '留班') return '<span title="Keputusan raport semester lalu: tinggal" style="display:inline-block;margin-left:6px;padding:0 5px;font-size:10px;font-weight:700;line-height:15px;border-radius:3px;background:#fee2e2;color:#991b1b">留 Tinggal</span>';
+    return '';
+  }
+  // keputusan 升/留 terakhir tiap murid (RPC aman untuk staf & guru; gagal -> kosong)
+  async function hanteiMap(ids) {
+    var m = {};
+    try {
+      for (var i = 0; i < ids.length; i += 200) {
+        var r = await db.rpc('hantei_terakhir', { p_ids: ids.slice(i, i + 200) });
+        if (r.error) break;
+        (r.data || []).forEach(function (x) { m[x.siswa_id] = x.hantei; });
+      }
+    } catch (e) {}
+    return m;
+  }
+  // Pilihan CASH / TRANSFER saat centang Biaya. Resolve 'cash' | 'transfer' | null (batal)
+  function pilihMetode(nama) {
+    return new Promise(function (resolve) {
+      var ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+      ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:20px 22px;max-width:360px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.3)">'
+        + '<div style="font-weight:800;font-size:16px;margin-bottom:4px">Biaya diterima lewat?</div>'
+        + '<div style="font-size:13px;color:#6b7280;margin-bottom:14px">' + String(nama || '').replace(/[<>&]/g, '') + '</div>'
+        + '<div style="display:flex;gap:10px;margin-bottom:10px">'
+        + '<button data-m="cash" style="flex:1;padding:14px 8px;font-size:15px;font-weight:800;border:2px solid #16a34a;background:#f0fdf4;color:#166534;border-radius:10px;cursor:pointer">💵 CASH</button>'
+        + '<button data-m="transfer" style="flex:1;padding:14px 8px;font-size:15px;font-weight:800;border:2px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:10px;cursor:pointer">🏦 TRANSFER</button></div>'
+        + '<button data-m="" style="padding:8px 16px;border:1px solid #e5e7eb;background:#fff;border-radius:8px;cursor:pointer;font-size:13px">Batal</button></div>';
+      ov.addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-m]');
+        if (!b && e.target !== ov) return;
+        document.body.removeChild(ov);
+        resolve(b && b.getAttribute('data-m') ? b.getAttribute('data-m') : null);
+      });
+      document.body.appendChild(ov);
+    });
+  }
+
+  window.Tagihan = { chipHantei: chipHantei, hanteiMap: hanteiMap, pilihMetode: pilihMetode, sinkronBiayaDU: sinkronBiayaDU, periodeSekarang: periodeSekarang, periodeAktif: periodeAktif, periodeDariTanggal: periodeDariTanggal, muatTarif: muatTarif, hitung: hitung, terbitkanPendaftaran: terbitkanPendaftaran, terbitkanDaftarUlang: terbitkanDaftarUlang, hitungUlang: hitungUlang };
 })();
