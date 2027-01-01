@@ -995,26 +995,32 @@ async function renderDUGuru() {
   const seq = ++duSeq;
   duMap = {};
   if (!duList.length) { tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:#6b7280">Tidak ada murid</td></tr>'; document.getElementById('duSummary').innerHTML = ''; return; }
-  const { data, error } = await db.from('daftar_ulang').select('siswa_id,biaya,buku,raport')
+  const { data, error } = await db.from('daftar_ulang').select('siswa_id,biaya,buku,raport,metode_bayar')
     .eq('tahun', duPengaturan.tahun).eq('semester', duPengaturan.semester).in('siswa_id', duList.map(s => s.id));
   if (seq !== duSeq) return;
   if (error) { tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;color:#dc2626">Gagal memuat: ${error.message}</td></tr>`; return; }
   (data || []).forEach(x => { duMap[x.siswa_id] = x; });
 
-  const cb = (sid, f) => `<td style="text-align:center"><input type="checkbox" style="width:20px;height:20px;cursor:pointer" ${duMap[sid]?.[f] ? 'checked' : ''} onchange="toggleDUGuru('${sid}','${f}',this)"></td>`;
+  const hmap = await Tagihan.hanteiMap(duList.map(s => s.id));
+  const cb = (sid, f) => {
+    const v = duMap[sid]?.[f], m = duMap[sid]?.metode_bayar;
+    const lbl = (f === 'biaya' && v && m) ? `<div style="font-size:10px;font-weight:700;color:${m === 'transfer' ? '#1d4ed8' : '#166534'}">${m === 'transfer' ? '🏦 TF' : '💵 CASH'}</div>` : '';
+    return `<td style="text-align:center"><input type="checkbox" style="width:20px;height:20px;cursor:pointer" ${v ? 'checked' : ''} onchange="toggleDUGuru('${sid}','${f}',this)">${lbl}</td>`;
+  };
+  const cbAuto = () => `<td style="text-align:center"><input type="checkbox" checked disabled style="width:20px;height:20px"><div style="font-size:9px;color:#16a34a;font-weight:700">lunas saat daftar</div></td>`;
   tbody.innerHTML = duList.map(s => `<tr>
     <td style="font-family:monospace">${s.nomor_induk}</td>
-    <td>${s._new ? NEW_BADGE : ''}<strong>${s.nama_lengkap}</strong></td>
+    <td>${s._new ? NEW_BADGE : ''}<strong>${s.nama_lengkap}</strong>${s._new ? '' : Tagihan.chipHantei(hmap[s.id])}</td>
     <td style="color:var(--text-2)">${s.nama_mandarin || '—'}</td>
     <td style="font-family:monospace">${s.kode_kelas}</td>
     <td>${s.telepon_ortu || s.telepon || '—'}</td>
-    ${cb(s.id, 'biaya')}${cb(s.id, 'buku')}${cb(s.id, 'raport')}</tr>`).join('');
+    ${s._new ? cbAuto() : cb(s.id, 'biaya')}${cb(s.id, 'buku')}${s._new ? cbAuto() : cb(s.id, 'raport')}</tr>`).join('');
   updateDUSummaryGuru();
 }
 
 function updateDUSummaryGuru() {
   const c = { biaya: 0, buku: 0, raport: 0 };
-  duList.forEach(s => { const x = duMap[s.id]; if (x) { if (x.biaya) c.biaya++; if (x.buku) c.buku++; if (x.raport) c.raport++; } });
+  duList.forEach(s => { const x = duMap[s.id]; if (s._new) { c.biaya++; c.raport++; } if (x) { if (!s._new && x.biaya) c.biaya++; if (x.buku) c.buku++; if (!s._new && x.raport) c.raport++; } });
   const card = (label, n) => {
     const done = duList.length && n === duList.length;
     return `<div style="background:${done ? '#dcfce7' : '#f3f4f6'};color:${done ? '#16a34a' : '#374151'};border-radius:10px;padding:8px 16px;min-width:120px"><div style="font-size:18px;font-weight:700">${n} / ${duList.length}</div><div style="font-size:12px">${label}</div></div>`;
@@ -1062,7 +1068,7 @@ async function renderDUBiaya() {
   kelasDUGuru.forEach(k => {
     const key = kunciJilidDU(k);
     const g = grup[key] || (grup[key] = { k, murid: [] });
-    (k.enrollment || []).filter(e => e.is_active && e.siswa?.status).forEach(e => { g.murid.push(e.siswa.id); semuaId.push(e.siswa.id); });
+    (k.enrollment || []).filter(e => e.is_active && e.siswa?.status && !isMuridBaru(e.siswa, k)).forEach(e => { g.murid.push(e.siswa.id); semuaId.push(e.siswa.id); });
   });
   const lunas = new Set();
   for (let i = 0; i < semuaId.length; i += 100) {
@@ -1109,7 +1115,14 @@ async function toggleDUGuru(siswaId, field, el) {
     if (!duUserId) { const { data: { user } } = await db.auth.getUser(); duUserId = user?.id || null; }
     const row = { siswa_id: siswaId, tahun: p.tahun, semester: p.semester, updated_by: duUserId, updated_at: new Date().toISOString() };
     row[field] = val;
+    if (field === 'biaya' && val) {
+      const _s = duList.find(x => x.id === siswaId);
+      const mt = await Tagihan.pilihMetode(_s ? _s.nama_lengkap : '');
+      if (!mt) { el.checked = false; return; }
+      row.metode_bayar = mt;
+    }
     if (field === 'biaya' && !val) {
+      row.metode_bayar = null;
       const hs = await Tagihan.sinkronBiayaDU(siswaId, false, p);
       if (hs === 'lunas') { el.checked = true; alert('Biaya ini sudah DITERIMA Bendahara, jadi tidak bisa dilepas dari sini. Minta Bendahara melakukan Batal Lunas.'); return; }
     }
@@ -1117,12 +1130,12 @@ async function toggleDUGuru(siswaId, field, el) {
     if (error) throw new Error(error.message);
     if (field === 'biaya' && val) {
       try { await Tagihan.sinkronBiayaDU(siswaId, true, p); }
-      catch (e2) { await db.from('daftar_ulang').upsert({ siswa_id: siswaId, tahun: p.tahun, semester: p.semester, biaya: false }, { onConflict: 'siswa_id,tahun,semester' }); throw new Error('Tagihan tidak terbit: ' + e2.message); }
+      catch (e2) { await db.from('daftar_ulang').upsert({ siswa_id: siswaId, tahun: p.tahun, semester: p.semester, biaya: false, metode_bayar: null }, { onConflict: 'siswa_id,tahun,semester' }); throw new Error('Tagihan tidak terbit: ' + e2.message); }
     }
     duMap[siswaId] = duMap[siswaId] || { biaya: false, buku: false, raport: false };
     duMap[siswaId][field] = val;
+    if (field === 'biaya') { duMap[siswaId].metode_bayar = val ? row.metode_bayar : null; renderDUBiaya(); renderDUGuru(); return; }
     updateDUSummaryGuru();
-    if (field === 'biaya') renderDUBiaya();
   } catch (e) {
     el.checked = !val;
     alert('Gagal menyimpan: ' + e.message);
@@ -1164,6 +1177,7 @@ async function loadKelasBaru(silent) {
       .eq('guru_id', guruData.id).eq('menunggu_semester', true).order('kode_kelas');
     if (kq.error) throw new Error(kq.error.message);
     const kelasList = kq.data || [];
+    const hmKb = await Tagihan.hanteiMap(kelasList.flatMap(k => (k.enrollment || []).filter(e => e.is_active && e.siswa).map(e => e.siswa.id)));
     const ids = kelasList.map(k => k.id);
     let pend = [];
     if (ids.length) {
@@ -1199,7 +1213,7 @@ async function loadKelasBaru(silent) {
       let no = 0;
       pindahan.forEach(s => {
         no++;
-        html += `<tr><td>${no}</td><td>${isMuridBaru(s, k) ? NEW_BADGE : ''}<strong>${kbEsc(s.nama_lengkap)}</strong></td><td>${kbEsc(s.nama_mandarin || '—')}</td><td>${kbEsc(s.telepon || '—')}</td><td>${kbEsc(s.telepon_ortu || '—')}</td>
+        html += `<tr><td>${no}</td><td>${isMuridBaru(s, k) ? NEW_BADGE : ''}<strong>${kbEsc(s.nama_lengkap)}</strong>${isMuridBaru(s, k) ? '' : Tagihan.chipHantei(hmKb[s.id])}</td><td>${kbEsc(s.nama_mandarin || '—')}</td><td>${kbEsc(s.telepon || '—')}</td><td>${kbEsc(s.telepon_ortu || '—')}</td>
           <td style="font-size:12px;color:var(--text-2)">No. Induk ${kbEsc(s.nomor_induk || '—')}</td><td><span class="badge badge-green">Murid lama (kenaikan/tinggal)</span></td></tr>`;
       });
       baru.forEach(d => {

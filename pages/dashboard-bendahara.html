@@ -956,7 +956,22 @@ async function tandaiIuranBulanPertama(t) {
 
 // ---- Daftar ulang: konfirmasi PER KELAS (Bendahara mencocokkan uang terkumpul dengan hitungan sistem) ----
 let kelasDUGrup = {};
-function renderPanelKelasDU() {
+async function ambilMetodeDU(siswaIds, tahun, semester) {
+  const m = {};
+  try {
+    for (let i = 0; i < siswaIds.length; i += 100) {
+      const r = await db.from('daftar_ulang').select('siswa_id,metode_bayar').eq('tahun', tahun).eq('semester', semester).in('siswa_id', siswaIds.slice(i, i + 100));
+      if (r.error) break;
+      (r.data || []).forEach(x => { m[x.siswa_id] = x.metode_bayar || 'cash'; });
+    }
+  } catch (e) {}
+  return m;
+}
+function hitungMetodeGrup(g, metode) {
+  g.cash = { n: 0, total: 0 }; g.tf = { n: 0, total: 0 };
+  g.lapor.forEach(t => { const tf = metode[t.siswa_id] === 'transfer'; t._metode = tf ? 'transfer' : 'cash'; const b = tf ? g.tf : g.cash; b.n++; b.total += Number(t.total); });
+}
+async function renderPanelKelasDU() {
   const box = document.getElementById('tgKelasPanel');
   if (!box) return;
   const semua = allTagihan.filter(t => t.jenis === 'daftar_ulang' && t.siswa && t.siswa.status !== false);
@@ -971,10 +986,13 @@ function renderPanelKelasDU() {
   const list = Object.values(grup).filter(g => g.lapor.length).sort((a, b) => a.kode < b.kode ? -1 : 1);
   list.forEach((g, i) => { g.id = 'kg' + i; g.total = g.lapor.reduce((s, t) => s + Number(t.total), 0); kelasDUGrup[g.id] = g; });
   if (!list.length) { box.innerHTML = '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px 16px;margin-bottom:14px;font-size:14px">✅ Tidak ada kelas yang menunggu konfirmasi pendaftaran ulang.</div>'; return; }
+  const metodeMap = await ambilMetodeDU(list.flatMap(g => g.lapor.map(t => t.siswa_id)), list[0].tahun, list[0].semester);
+  list.forEach(g => hitungMetodeGrup(g, metodeMap));
   const totSemua = list.reduce((s, g) => s + g.total, 0);
+  const totCash = list.reduce((s, g) => s + g.cash.total, 0), totTf = list.reduce((s, g) => s + g.tf.total, 0);
   box.innerHTML = `<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:14px 16px;margin-bottom:16px">
     <div style="font-weight:800;font-size:15px">🏫 Konfirmasi Pendaftaran Ulang per Kelas</div>
-    <div style="font-size:12px;color:#6b7280;margin:4px 0 12px">Hitung uang yang benar-benar terkumpul dari guru kelas itu, ketik nominalnya. Tombol <b>Konfirmasi</b> hanya aktif kalau <b>pas</b> dengan hitungan sistem. Kalau belum pas, jangan dikonfirmasi dulu. Murid yang bayar belakangan muncul sebagai <b>susulan</b>. Total menunggu: <b>${list.length} kelas · ${rpT(totSemua)}</b></div>
+    <div style="font-size:12px;color:#6b7280;margin:4px 0 12px">Hitung uang yang benar-benar terkumpul dari guru kelas itu: <b>CASH</b> yang diserahkan dan <b>TRANSFER</b> yang masuk rekening, ketik masing-masing. Tombol <b>Konfirmasi</b> hanya aktif kalau keduanya <b>pas</b> dengan hitungan sistem. Kalau belum pas, jangan dikonfirmasi dulu. Murid yang bayar belakangan muncul sebagai <b>susulan</b>. Total menunggu: <b>${list.length} kelas · ${rpT(totSemua)}</b> &nbsp;(💵 CASH <b>${rpT(totCash)}</b> · 🏦 TRANSFER <b>${rpT(totTf)}</b>)</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px">` +
     list.map(g => `<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
@@ -982,37 +1000,50 @@ function renderPanelKelasDU() {
         ${g.lunasN ? `<span class="badge badge-yellow">Susulan (${g.lunasN} murid sudah dikonfirmasi)</span>` : ''}
       </div>
       <div style="margin:8px 0;font-size:14px"><b>${g.lapor.length} murid</b> dilaporkan guru · Seharusnya terkumpul<br><span style="font-size:20px;font-weight:800;color:#1d4ed8">${rpT(g.total)}</span></div>
+      <div style="display:flex;gap:8px;margin-bottom:8px;font-size:12px;flex-wrap:wrap">
+        <span style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:3px 8px">💵 CASH: <b>${rpT(g.cash.total)}</b> (${g.cash.n} murid)</span>
+        <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:3px 8px">🏦 TRANSFER: <b>${rpT(g.tf.total)}</b> (${g.tf.n} murid)</span>
+      </div>
       <details style="margin-bottom:8px"><summary style="cursor:pointer;font-size:12px;color:#6b7280">Lihat ${g.lapor.length} murid</summary>
-        <table class="table" style="margin-top:6px;font-size:12px"><tbody>${g.lapor.map(t => `<tr><td>${escT(t.siswa.nama_lengkap)}</td><td style="text-align:right">${rpT(t.total)}</td></tr>`).join('')}</tbody></table></details>
+        <table class="table" style="margin-top:6px;font-size:12px"><tbody>${g.lapor.map(t => `<tr><td>${escT(t.siswa.nama_lengkap)}</td><td>${t._metode === 'transfer' ? '🏦 TF' : '💵 CASH'}</td><td style="text-align:right">${rpT(t.total)}</td></tr>`).join('')}</tbody></table></details>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <input type="number" id="in_${g.id}" class="filter-select" style="width:150px" placeholder="Uang diterima" min="0" oninput="cekKelasDU('${g.id}')">
+        <input type="number" id="inc_${g.id}" class="filter-select" style="width:150px" placeholder="💵 Cash diterima" min="0" oninput="cekKelasDU('${g.id}')">
+        <input type="number" id="int_${g.id}" class="filter-select" style="width:150px" placeholder="🏦 Transfer masuk" min="0" oninput="cekKelasDU('${g.id}')">
         <button class="btn btn-success btn-sm" id="bt_${g.id}" disabled style="opacity:.5" onclick="konfirmasiKelasDU('${g.id}')">✅ Konfirmasi kelas</button>
       </div>
-      <div id="df_${g.id}" style="font-size:12px;margin-top:6px;color:#6b7280">Ketik jumlah uang yang diterima dari guru.</div>
+      <div id="df_${g.id}" style="font-size:12px;margin-top:6px;color:#6b7280">Ketik cash yang diterima dan transfer yang masuk (isi 0 kalau tidak ada).</div>
     </div>`).join('') + '</div></div>';
 }
 function cekKelasDU(gid) {
   const g = kelasDUGrup[gid]; if (!g) return;
-  const v = document.getElementById('in_' + gid).value;
+  const vc = document.getElementById('inc_' + gid).value, vt = document.getElementById('int_' + gid).value;
   const btn = document.getElementById('bt_' + gid), df = document.getElementById('df_' + gid);
-  if (v === '') { btn.disabled = true; btn.style.opacity = '.5'; df.style.color = '#6b7280'; df.textContent = 'Ketik jumlah uang yang diterima dari guru.'; return; }
-  const selisih = Number(v) - g.total;
-  if (selisih === 0) { btn.disabled = false; btn.style.opacity = '1'; df.style.color = '#16a34a'; df.textContent = '✓ Pas — sama dengan hitungan sistem.'; }
-  else { btn.disabled = true; btn.style.opacity = '.5'; df.style.color = '#dc2626'; df.textContent = selisih < 0 ? `Kurang ${rpT(-selisih)} — belum pas, jangan dikonfirmasi dulu.` : `Lebih ${rpT(selisih)} — belum pas, cek lagi.`; }
+  const off = (msg, warna) => { btn.disabled = true; btn.style.opacity = '.5'; df.style.color = warna; df.textContent = msg; };
+  if (vc === '' && vt === '') return off('Ketik cash yang diterima dan transfer yang masuk (isi 0 kalau tidak ada).', '#6b7280');
+  const c = Number(vc || 0), t = Number(vt || 0);
+  const sc = c - g.cash.total, st = t - g.tf.total;
+  const pesan = [];
+  if (sc) pesan.push('CASH ' + (sc < 0 ? 'kurang ' + rpT(-sc) : 'lebih ' + rpT(sc)));
+  if (st) pesan.push('TRANSFER ' + (st < 0 ? 'kurang ' + rpT(-st) : 'lebih ' + rpT(st)));
+  if (!sc && !st) { btn.disabled = false; btn.style.opacity = '1'; df.style.color = '#16a34a'; df.textContent = '✓ Pas — cash dan transfer sama dengan hitungan sistem.'; }
+  else off(pesan.join(' · ') + ' — belum pas, jangan dikonfirmasi dulu.', '#dc2626');
 }
 
 async function konfirmasiKelasDU(gid) {
   const g = kelasDUGrup[gid]; if (!g) return;
-  const v = Number(document.getElementById('in_' + gid).value);
-  if (v !== g.total) { alert('Nominal belum sama dengan hitungan sistem.'); return; }
-  if (!confirm(`Konfirmasi pendaftaran ulang kelas ${g.kode}?\n\n${g.lapor.length} murid · ${rpT(g.total)}\n\nTercatat sebagai SATU pemasukan, dan iuran bulan pertama masing-masing murid otomatis lunas.`)) return;
+  const c = Number(document.getElementById('inc_' + gid).value || 0), tf = Number(document.getElementById('int_' + gid).value || 0);
+  if (c !== g.cash.total || tf !== g.tf.total) { alert('Cash / transfer belum sama dengan hitungan sistem.'); return; }
+  if (!confirm(`Konfirmasi pendaftaran ulang kelas ${g.kode}?\n\n${g.lapor.length} murid · ${rpT(g.total)}\n💵 CASH ${rpT(g.cash.total)} (${g.cash.n} murid)\n🏦 TRANSFER ${rpT(g.tf.total)} (${g.tf.n} murid)\n\nTercatat sebagai pemasukan per metode, dan iuran bulan pertama masing-masing murid otomatis lunas.`)) return;
   const ids = g.lapor.map(t => t.id);
+  const bersih = async (trxIds) => { if (trxIds.length) await db.from('transaksi').delete().in('id', trxIds); };
   try {
-    // pastikan tidak ada perubahan dari guru sejak daftar ini dimuat
+    // pastikan tidak ada perubahan dari guru sejak daftar ini dimuat (jumlah, status, nominal, metode)
     const fr = await db.from('tagihan').select('id,total,status').in('id', ids);
     const sumFresh = (fr.data || []).reduce((s, t) => s + Number(t.total), 0);
-    if (fr.error || (fr.data || []).length !== ids.length || fr.data.some(t => t.status !== 'belum') || sumFresh !== g.total) {
-      alert('Data kelas ini berubah (guru mengubah centang atau sudah ada yang dikonfirmasi). Daftar dimuat ulang, silakan hitung lagi.');
+    const mFresh = await ambilMetodeDU(g.lapor.map(t => t.siswa_id), g.tahun, g.semester);
+    const fc = g.lapor.filter(t => mFresh[t.siswa_id] !== 'transfer').reduce((s, t) => s + Number(t.total), 0);
+    if (fr.error || (fr.data || []).length !== ids.length || fr.data.some(t => t.status !== 'belum') || sumFresh !== g.total || fc !== g.cash.total) {
+      alert('Data kelas ini berubah (guru mengubah centang/metode atau sudah ada yang dikonfirmasi). Daftar dimuat ulang, silakan hitung lagi.');
       await loadTagihan(); return;
     }
     const tanggal = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
@@ -1023,19 +1054,31 @@ async function konfirmasiKelasDU(gid) {
       if (got.length) await db.from('tagihan').update({ status: 'belum', tanggal_bayar: null }).in('id', got);
       alert('Sebagian tagihan sudah berubah. Daftar dimuat ulang.'); await loadTagihan(); return;
     }
-    const trx = await db.from('transaksi').insert({
-      jenis: 'masuk', kategori: 'Pendaftaran Ulang', jumlah: g.total, tanggal,
-      keterangan: `Pendaftaran Ulang kelas ${g.kode} (${g.level}) — ${g.lapor.length} murid, Sem ${g.semester} ${g.tahun}` + (g.lunasN ? ' (susulan)' : ''),
-      dibuat_oleh: currentUserId, status: 'approved', auto_generated: true, program_id: g.lapor[0].program_id || activeProgramId
-    }).select('id').single();
-    if (trx.error) {
-      await db.from('tagihan').update({ status: 'belum', tanggal_bayar: null }).in('id', ids);
-      throw new Error('Transaksi: ' + trx.error.message);
+    // satu pemasukan per metode (yang nominalnya > 0)
+    const buat = [];
+    if (g.cash.total > 0) buat.push({ metode: 'CASH', b: g.cash, tipe: 'cash' });
+    if (g.tf.total > 0) buat.push({ metode: 'TRANSFER', b: g.tf, tipe: 'transfer' });
+    const dibuat = [];
+    for (const x of buat) {
+      const trx = await db.from('transaksi').insert({
+        jenis: 'masuk', kategori: 'Pendaftaran Ulang', jumlah: x.b.total, tanggal,
+        keterangan: `Pendaftaran Ulang kelas ${g.kode} (${g.level}) — ${x.metode} ${x.b.n} murid, Sem ${g.semester} ${g.tahun}` + (g.lunasN ? ' (susulan)' : ''),
+        dibuat_oleh: currentUserId, status: 'approved', auto_generated: true, program_id: g.lapor[0].program_id || activeProgramId
+      }).select('id').single();
+      if (trx.error) {
+        await bersih(dibuat.map(d => d.id));
+        await db.from('tagihan').update({ status: 'belum', tanggal_bayar: null }).in('id', ids);
+        throw new Error('Transaksi: ' + trx.error.message);
+      }
+      dibuat.push({ id: trx.data.id, tipe: x.tipe });
     }
-    await db.from('tagihan').update({ transaksi_id: trx.data.id }).in('id', ids);
+    for (const d of dibuat) {
+      const idsM = g.lapor.filter(t => t._metode === d.tipe).map(t => t.id);
+      await db.from('tagihan').update({ transaksi_id: d.id }).in('id', idsM);
+    }
     const catatan = [];
-    for (const t of g.lapor) { const c = await tandaiIuranBulanPertama(t); if (c) catatan.push(t.siswa.nama_lengkap + ': ' + c); }
-    alert(`✅ Kelas ${g.kode} dikonfirmasi: ${g.lapor.length} murid, ${rpT(g.total)}.` + (catatan.length ? `\n\n⚠️ Catatan ${catatan.length}:\n` + catatan.slice(0, 8).join('\n') : ''));
+    for (const t of g.lapor) { const cc = await tandaiIuranBulanPertama(t); if (cc) catatan.push(t.siswa.nama_lengkap + ': ' + cc); }
+    alert(`✅ Kelas ${g.kode} dikonfirmasi: ${g.lapor.length} murid, ${rpT(g.total)} (CASH ${rpT(g.cash.total)} · TRANSFER ${rpT(g.tf.total)}).` + (catatan.length ? `\n\n⚠️ Catatan ${catatan.length}:\n` + catatan.slice(0, 8).join('\n') : ''));
     await loadTagihan();
   } catch (e) { alert('Gagal: ' + e.message); await loadTagihan(); }
 }
