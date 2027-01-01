@@ -240,6 +240,7 @@ function switchTab(tab) {
   pasangBarInbox(tab);
   if (tab==='checklist') loadChecklist();
   if (tab==='kelasbaru') KelasBaru.muat('kbBox',{badgeId:'badgeKelasBaru'});
+  if (tab==='penempatan') loadRR().then(function(){ showRRTab('tinggal'); });
   if (tab==='register')   loadPendaftaran();
   if (tab==='reregister') loadRR().then(function(){ initDU(); });
   if (tab==='kelengkapan') loadKelengkapan();
@@ -308,9 +309,9 @@ async function loadChecklist() {
     var kelas = (await kelasQ).data || [];
     var baru = kelas.filter(function(k){ return k.menunggu_semester; });
     var aktifKelas = kelas.filter(function(k){ return k.is_active && !k.menunggu_semester; });
-    // biaya daftar ulang
+    // biaya daftar ulang: berdasarkan jilid KELAS SEMESTER BARU
     var jilidDipakai = {};
-    aktifKelas.forEach(function(k){ jilidDipakai[(k.jilid === null || k.jilid === undefined) ? 'L'+(k.nama_level||'') : 'J'+k.jilid] = true; });
+    baru.forEach(function(k){ jilidDipakai[(k.jilid === null || k.jilid === undefined) ? 'L'+(k.nama_level||'') : 'J'+k.jilid] = true; });
     var bj = (await db.from('pengaturan_biaya_daftar_ulang').select('*')).data || [];
     var btk = ((await db.from('pengaturan_biaya_daftar_ulang_tk').select('*').limit(1)).data || [])[0];
     var tot = function(d){ return d ? Number(d.biaya_daftar_ulang||0)+Number(d.iuran_bulanan||0)+Number(d.kas||0)+Number(d.biaya_buku||0) : 0; };
@@ -321,15 +322,20 @@ async function loadChecklist() {
       var d = j === 0 ? btk : bj.find(function(x){ return x.jilid === j; });
       if (!tot(d)) kurang.push(j === 0 ? 'TK' : 'Jilid ' + j);
     });
-    // murid aktif & progres daftar ulang
+    // murid aktif: sudah di kelas baru (diarahkan) vs masih di kelas lama (belum diarahkan)
     var sAll = [];
     for (var from = 0; ; from += 1000) {
-      var sr = await db.from('siswa').select('id,enrollment(is_active,kelas:kelas_id(program_id))').eq('status', true).order('id').range(from, from + 999);
+      var sr = await db.from('siswa').select('id,enrollment(is_active,kelas:kelas_id(program_id,menunggu_semester))').eq('status', true).order('id').range(from, from + 999);
       if (sr.error || !sr.data) break;
       sAll = sAll.concat(sr.data);
       if (sr.data.length < 1000) break;
     }
-    var muridIds = sAll.filter(function(s){ return (s.enrollment||[]).some(function(e){ return e.is_active && (!activeProgramId || (e.kelas && e.kelas.program_id === activeProgramId)); }); }).map(function(s){ return s.id; });
+    var muridIds = [], belumDiarahkan = 0;
+    sAll.forEach(function(s){
+      var ae = (s.enrollment||[]).find(function(e){ return e.is_active && e.kelas && (!activeProgramId || e.kelas.program_id === activeProgramId); });
+      if (!ae) return;
+      if (ae.kelas.menunggu_semester) muridIds.push(s.id); else belumDiarahkan++;
+    });
     var duBiaya = 0, tagLapor = 0, tagLunas = 0, tagTot = 0;
     if (pg.tahun) {
       for (var i = 0; i < muridIds.length; i += 100) {
@@ -339,12 +345,6 @@ async function loadChecklist() {
         (tg.data || []).forEach(function(t){ tagTot++; if (t.status === 'lunas') tagLunas++; });
       }
       tagLapor = Math.max(duBiaya - tagLunas, 0);
-    }
-    // murid yang belum dipindah (hantei masih terisi)
-    var belumPindah = 0;
-    for (var j = 0; j < muridIds.length; j += 100) {
-      var h = await db.from('penilaian_perilaku').select('siswa_id').not('hantei','is',null).in('siswa_id', muridIds.slice(j, j + 100));
-      belumPindah += new Set((h.data || []).map(function(x){ return x.siswa_id; })).size;
     }
     var n = muridIds.length;
 
@@ -364,22 +364,22 @@ async function loadChecklist() {
     var mk = function(k){ return 'cl_'+(pg.tahun||0)+'_'+(pg.semester||0)+'_'+k; };
 
     var h2 = '';
-    h2 += '<div style="padding:12px 16px;background:#fdf2f8;border-radius:10px;font-size:14px">Periode semester baru yang sedang disiapkan: <b>'+per+'</b> · '+n+' murid aktif · '+aktifKelas.length+' kelas aktif</div>';
+    h2 += '<div style="padding:12px 16px;background:#fdf2f8;border-radius:10px;font-size:14px">Semester baru yang sedang disiapkan: <b>'+per+'</b> · '+baru.length+' kelas baru · '+n+' murid sudah di kelas baru · '+belumDiarahkan+' murid aktif belum diarahkan</div>';
     h2 += sec('A. PERSIAPAN');
-    h2 += row(1, set[mk('raport')]==='true', 'Raport, penilaian, dan gaji semester ini selesai', 'Tandai manual setelah semuanya beres. Langkah berikutnya sebaiknya baru dimulai setelah ini.', manual(mk('raport'), 'Sudah selesai'));
-    h2 += row(2, baru.length > 0, 'Kelas semester baru sudah dibuat', baru.length ? baru.length+' kelas semester baru sudah terdaftar.' : 'Belum ada. Buat lewat Data Kelas → Tambah Kelas (status Semester Baru).', go('kelas','Buka Data Kelas'));
-    h2 += row(3, kurang.length === 0 && Object.keys(jilidDipakai).length > 0, 'Biaya daftar ulang sudah diatur Bendahara', kurang.length ? 'Belum diatur / Rp 0 untuk: <b>'+kurang.join(', ')+'</b>. Minta Bendahara mengisinya di Setting Biaya.' : 'Semua jilid yang dipakai sudah punya biaya.', '');
-    h2 += row(4, !!pg.tahun, 'Periode pendaftaran ulang sudah diatur', 'Sekarang: <b>'+per+'</b>. Pastikan ini semester BARU yang akan dimulai.', go('reregister','Buka Pendaftaran Ulang'));
-    h2 += sec('B. PENDAFTARAN ULANG');
-    h2 += row(5, pg.guru_boleh === true, 'Akses guru untuk Pendaftaran Ulang dibuka', 'Guru mencentang Biaya / Buku / Raport untuk murid kelasnya.', '<label style="font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" '+(pg.guru_boleh?'checked ':'')+'onchange="toggleClGuruDU(this)"> Buka untuk guru</label>');
-    h2 += row(6, n > 0 && duBiaya >= n, 'Biaya daftar ulang dicentang guru', duBiaya+' dari '+n+' murid sudah dicentang Biaya.', go('reregister','Pantau'));
-    h2 += row(7, tagTot > 0 && tagLunas >= duBiaya && duBiaya > 0, 'Bendahara sudah menerima (konfirmasi) pembayaran', tagLunas+' tagihan daftar ulang lunas · <b>'+tagLapor+'</b> menunggu konfirmasi Bendahara.', '');
-    h2 += sec('C. KENAIKAN KELAS');
-    h2 += row(8, set['kenaikan_dibuka']==='true', 'Menu PENGATURAN KENAIKAN dibuka untuk guru', 'Buka setelah langkah 1–7 selesai. Guru memindahkan murid naik/tinggal secara massal.', '<label style="font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" '+(set['kenaikan_dibuka']==='true'?'checked ':'')+'onchange="toggleClKenaikan(this)"> Buka untuk guru</label>');
-    h2 += row(9, set['kenaikan_dibuka']==='true' && belumPindah === 0, 'Semua murid naik / tinggal sudah dipindahkan', belumPindah ? '<b>'+belumPindah+' murid</b> masih menunggu diarahkan ke kelas baru.' : 'Tidak ada murid yang menunggu.', go('reregister','Buka Pengarahan'));
+    h2 += row(1, set[mk('raport')]==='true', 'Raport, penilaian (termasuk keputusan 升/留), dan gaji semester ini selesai', 'Tandai manual setelah semuanya beres. Penempatan kelas baru mengikuti keputusan di raport.', manual(mk('raport'), 'Sudah selesai'));
+    h2 += row(2, baru.length > 0, 'Kelas semester baru sudah dibuat admin', baru.length ? baru.length+' kelas semester baru sudah terdaftar.' : 'Belum ada. Buat lewat Data Kelas → Tambah Kelas (status Semester Baru).', go('kelas','Buka Data Kelas'));
+    h2 += sec('B. PENEMPATAN KELAS (selesai dulu, sebelum pendaftaran ulang)');
+    h2 += row(3, set['kenaikan_dibuka']==='true', 'Menu PENGATURAN KENAIKAN dibuka untuk guru', 'Guru memindahkan murid naik (升班) dan tinggal (留班) ke kelas semester baru. Nonaktifkan dulu murid yang tidak lanjut.', '<label style="font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" '+(set['kenaikan_dibuka']==='true'?'checked ':'')+'onchange="toggleClKenaikan(this)"> Buka untuk guru</label>');
+    h2 += row(4, belumDiarahkan === 0 && n > 0, 'Semua murid aktif sudah diarahkan ke kelas baru', belumDiarahkan ? '<b>'+belumDiarahkan+' murid aktif</b> masih di kelas lama. Arahkan, atau nonaktifkan kalau tidak lanjut.' : (n ? 'Semua murid aktif sudah berada di kelas semester baru.' : 'Belum ada murid di kelas baru.'), go('penempatan','Buka Penempatan Kelas'));
+    h2 += row(5, set['kenaikan_dibuka']!=='true' && belumDiarahkan === 0 && n > 0, 'Menu PENGATURAN KENAIKAN ditutup lagi', set['kenaikan_dibuka']==='true' ? 'Masih terbuka. Tutup setelah semua murid diarahkan.' : 'Sudah ditutup.', '');
+    h2 += sec('C. PENDAFTARAN ULANG (pembayaran, buku, raport)');
+    h2 += row(6, kurang.length === 0 && Object.keys(jilidDipakai).length > 0, 'Biaya daftar ulang sudah diatur Bendahara', kurang.length ? 'Belum diatur / Rp 0 untuk: <b>'+kurang.join(', ')+'</b>. Minta Bendahara mengisinya di Setting Biaya.' : 'Semua jilid kelas baru sudah punya biaya.', '');
+    h2 += row(7, !!pg.tahun, 'Periode pendaftaran ulang sudah diatur', 'Sekarang: <b>'+per+'</b>. Pastikan ini semester BARU yang akan dimulai.', go('reregister','Buka Pendaftaran Ulang'));
+    h2 += row(8, pg.guru_boleh === true, 'Akses guru untuk Pendaftaran Ulang dibuka', 'Guru kelas baru mencentang Biaya / Buku / Raport untuk murid kelasnya. Sebaiknya dibuka setelah langkah 4 selesai.', '<label style="font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" '+(pg.guru_boleh?'checked ':'')+'onchange="toggleClGuruDU(this)"> Buka untuk guru</label>');
+    h2 += row(9, n > 0 && duBiaya >= n, 'Biaya dicentang guru untuk semua murid', duBiaya+' dari '+n+' murid sudah dicentang Biaya.', go('reregister','Pantau'));
+    h2 += row(10, tagTot > 0 && tagLunas >= duBiaya && duBiaya > 0, 'Bendahara sudah mengonfirmasi uang per kelas', tagLunas+' murid sudah dikonfirmasi · <b>'+tagLapor+'</b> murid menunggu konfirmasi Bendahara.', '');
     h2 += sec('D. PENUTUPAN');
-    h2 += row(10, set[mk('tutup')]==='true', 'Kelas lama yang tidak dipakai sudah dinonaktifkan/diarsipkan', 'Tandai manual setelah semester baru berjalan.', manual(mk('tutup'), 'Sudah beres'));
-    h2 += row(11, set['kenaikan_dibuka']!=='true', 'Menu PENGATURAN KENAIKAN ditutup lagi', set['kenaikan_dibuka']==='true' ? 'Masih terbuka. Tutup setelah semua murid dipindahkan.' : 'Sudah ditutup.', '');
+    h2 += row(11, set[mk('tutup')]==='true', 'Kelas lama yang tidak dipakai sudah dinonaktifkan/diarsipkan', 'Tandai manual setelah semester baru berjalan.', manual(mk('tutup'), 'Sudah beres'));
     box.innerHTML = h2;
   } catch (e) { console.error('loadChecklist:', e); box.innerHTML = '<div style="padding:24px;color:#dc2626">Error: ' + e.message + '</div>'; }
 }
@@ -2066,7 +2066,8 @@ async function initDU() {
 
   // Dropdown jilid dari kelas aktif
   var grup = {};
-  (allKelasRR || []).forEach(function(k){ var key = kunciLevelRR(k); if (!grup[key]) grup[key] = k; });
+  (allKelasMenungguRR || []).forEach(function(k){ var key = kunciLevelRR(k); if (!grup[key]) grup[key] = k; });
+  renderDUWarnAdmin();
   var keys = Object.keys(grup).sort(function(a, b){
     var ka = grup[a], kb = grup[b];
     return isMandarinActive() ? (ka.jilid - kb.jilid) : (a < b ? -1 : 1);
@@ -2082,7 +2083,7 @@ function onDuJilidChange(keepKelas) {
   var sel = document.getElementById('duKelas');
   var cur = keepKelas === true ? sel.value : '';
   if (!key) { sel.innerHTML = '<option value="">-- Pilih Kelas --</option>'; renderDU(); return; }
-  var list = (allKelasRR || []).filter(function(k){ return kunciLevelRR(k) === key; });
+  var list = (allKelasMenungguRR || []).filter(function(k){ return kunciLevelRR(k) === key; });
   sel.innerHTML = '<option value="">-- Pilih Kelas --</option><option value="__all__"'+(cur==='__all__'?' selected':'')+'>Semua kelas di jilid ini</option>'
     + list.map(function(k){ return '<option value="'+k.id+'"'+(k.id===cur?' selected':'')+'>'+k.kode_kelas+'</option>'; }).join('');
   renderDU();
@@ -2177,6 +2178,19 @@ async function simpanPengaturanDU() {
   renderDU();
 }
 
+// Murid aktif yang masih di kelas LAMA = belum diarahkan ke kelas semester baru
+function renderDUWarnAdmin() {
+  var el = document.getElementById('duWarn');
+  if (!el) return;
+  var baruIds = {}; (allKelasMenungguRR || []).forEach(function(k){ baruIds[k.id] = true; });
+  var belum = (allSiswaRR || []).filter(function(s){ var ae = getAktifEnrollmentRR(s); return ae && ae.kelas && !baruIds[ae.kelas.id]; });
+  if (!belum.length) { el.innerHTML = ''; return; }
+  var perKelas = {};
+  belum.forEach(function(s){ var kd = getAktifEnrollmentRR(s).kelas.kode_kelas; perKelas[kd] = (perKelas[kd] || 0) + 1; });
+  el.innerHTML = '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 14px;font-size:13px;color:#9a3412;margin-bottom:12px">⚠️ <b>' + belum.length + ' murid aktif belum diarahkan ke kelas semester baru</b>, jadi belum bisa diproses pendaftaran ulangnya. Selesaikan dulu di menu <b>PENEMPATAN KELAS</b> (nonaktifkan murid yang tidak lanjut).'
+    + '<details style="margin-top:4px"><summary style="cursor:pointer">Lihat per kelas</summary><div style="margin-top:4px">' + Object.keys(perKelas).sort().map(function(k){ return k + ': ' + perKelas[k] + ' murid'; }).join('<br>') + '</div></details></div>';
+}
+
 async function renderDU() {
   var tbody = document.getElementById('tableDU');
   if (!tbody) return;
@@ -2184,12 +2198,12 @@ async function renderDU() {
   var kelasVal = document.getElementById('duKelas').value;
   var q = (document.getElementById('duSearch').value || '').toLowerCase();
   if (!key || !kelasVal) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:#6b7280">Pilih jilid dan kelas dulu</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:#6b7280">' + ((allKelasMenungguRR || []).length ? 'Pilih jilid dan kelas semester baru dulu' : 'Belum ada kelas semester baru. Admin perlu membuatnya dulu.') + '</td></tr>';
     document.getElementById('duSummary').innerHTML = '';
     return;
   }
   var kelasIds = {};
-  (allKelasRR || []).forEach(function(k){
+  (allKelasMenungguRR || []).forEach(function(k){
     if (kunciLevelRR(k) === key && (kelasVal === '__all__' || k.id === kelasVal)) kelasIds[k.id] = k;
   });
   var list = (allSiswaRR || []).filter(function(s){

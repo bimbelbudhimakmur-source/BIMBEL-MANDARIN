@@ -158,6 +158,58 @@
     var en = await db.from('enrollment').select('is_active,kelas:kelas_id(id,jilid,nama_level,program_id)').eq('siswa_id', siswaId).eq('is_active', true);
     var ae = (en.data || []).find(function (e) { return e.kelas; });
     if (!ae) throw new Error('Murid belum punya kelas aktif');
+    var k = ae.kelas, jilid = k.jilid, catatan = null;   // tarif mengikuti jilid KELAS TEMPAT MURID SEKARANG (kelas semester baru)
+    var tarif = await muatTarif();
+    var user = (await db.auth.getUser()).data.user;
+    var ids = items.map(function (i) { return i.siswa_id; });
+    var existing = {};
+    for (var i = 0; i < ids.length; i += 100) {
+      var r = await db.from('tagihan').select('siswa_id,status').eq('jenis', 'daftar_ulang').eq('tahun', periode.tahun).eq('semester', periode.semester).in('siswa_id', ids.slice(i, i + 100));
+      if (r.error) throw new Error(r.error.message);
+      (r.data || []).forEach(function (x) { existing[x.siswa_id] = x.status; });
+    }
+    var rows = [], baru = 0, diperbarui = 0, lunas = 0, tanpaTarif = {};
+    items.forEach(function (it) {
+      if (existing[it.siswa_id] === 'lunas') { lunas++; return; }
+      var h = hitung(tarif, 'daftar_ulang', it.level);
+      if (!h.total) tanpaTarif[h.label] = true;
+      if (existing[it.siswa_id]) diperbarui++; else baru++;
+      var cat = [h.catatan, it.catatan].filter(Boolean).join(' · ') || null;
+      rows.push({
+        siswa_id: it.siswa_id, kelas_id: it.kelas.id || null, program_id: it.kelas.program_id || null, jenis: 'daftar_ulang',
+        tahun: periode.tahun, semester: periode.semester, level_label: h.label, rincian: h.rincian, total: h.total,
+        catatan: cat, dibuat_oleh: user ? user.id : null, updated_at: new Date().toISOString()
+      });
+    });
+    for (var k = 0; k < rows.length; k += 100) {
+      var u = await db.from('tagihan').upsert(rows.slice(k, k + 100), { onConflict: 'siswa_id,jenis,tahun,semester' });
+      if (u.error) throw new Error(u.error.message);
+    }
+    return { baru: baru, diperbarui: diperbarui, lunas: lunas, tanpaTarif: Object.keys(tanpaTarif) };
+  }
+
+  // Hitung ulang 1 tagihan 'belum' memakai tarif terbaru (dipakai bendahara)
+  async function hitungUlang(row, level) {
+    var tarif = await muatTarif();
+    var h = hitung(tarif, row.jenis, level);
+    var u = await db.from('tagihan').update({ level_label: h.label, rincian: h.rincian, total: h.total, catatan: h.catatan, updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'belum');
+    if (u.error) throw new Error(u.error.message);
+    return h;
+  }
+
+
+  // Dipanggil saat centang "Biaya" daftar ulang diubah (guru / admin).
+  // centang=true -> tagihan terbit/diperbarui (menunggu konfirmasi Bendahara); false -> tagihan dicabut kalau belum lunas.
+  // return: 'ok' | 'lunas' (sudah diterima Bendahara, tidak bisa dicabut) | 'tidak_ada'
+  async function sinkronBiayaDU(siswaId, centang, periode) {
+    if (!centang) {
+      var c = await db.rpc('tagihan_du_cabut', { p_siswa: siswaId, p_tahun: periode.tahun, p_sem: periode.semester });
+      if (c.error) throw new Error(c.error.message);
+      return c.data;
+    }
+    var en = await db.from('enrollment').select('is_active,kelas:kelas_id(id,jilid,nama_level,program_id)').eq('siswa_id', siswaId).eq('is_active', true);
+    var ae = (en.data || []).find(function (e) { return e.kelas; });
+    if (!ae) throw new Error('Murid belum punya kelas aktif');
     var k = ae.kelas, jilid = k.jilid, catatan = null;
     if (jilid !== null && jilid !== undefined) {
       var hr = await db.from('penilaian_perilaku').select('hantei,updated_at').eq('siswa_id', siswaId).not('hantei', 'is', null).order('updated_at', { ascending: false }).limit(1);
