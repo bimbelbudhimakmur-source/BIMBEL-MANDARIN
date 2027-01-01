@@ -242,7 +242,7 @@ function switchTab(tab) {
   if (tab==='kelasbaru') KelasBaru.muat('kbBox',{badgeId:'badgeKelasBaru'});
   if (tab==='penempatan') loadRR().then(function(){ showRRTab('tinggal'); });
   if (tab==='register')   loadPendaftaran();
-  if (tab==='reregister') loadRR().then(function(){ initDU(); });
+  if (tab==='reregister') { tampilkanPaneDU(); loadRR().then(function(){ initDU(); }); }
   if (tab==='kelengkapan') loadKelengkapan();
   if (tab==='placement')  loadPlacement();
   if (tab==='semester-baru') loadSemesterBaru();
@@ -1754,7 +1754,7 @@ async function loadRR() {
 
     // Load semua siswa aktif beserta enrollment
     var res = await db.from('siswa')
-      .select('*, enrollment(is_active,kelas:kelas_id(id,kode_kelas,jilid,program_id,guru:guru_id(nama_lengkap)))')
+      .select('*, enrollment(is_active,kelas:kelas_id(id,kode_kelas,jilid,program_id,menunggu_semester,guru:guru_id(nama_lengkap)))')
       .eq('status',true).order('nomor_induk');
     var siswaAll = res.data || [];
     if (typeof activeProgramId !== 'undefined' && activeProgramId) {
@@ -1924,6 +1924,8 @@ function getAktifEnrollmentRR(s) {
 }
 
 function hanteiTipeRR(s) {
+  var ae0 = getAktifEnrollmentRR(s);
+  if (ae0 && ae0.kelas && ae0.kelas.menunggu_semester) return 'selesai';   // sudah berada di kelas semester baru
   var h = hanteiMap ? (hanteiMap[s.id] || '') : '';
   if (h === '升班') return 'naik';
   if (h === '留班') return 'tinggal';
@@ -1934,7 +1936,7 @@ function renderRRSummary() {
   var box = document.getElementById('rrSummary');
   if (!box) return;
   if (!isMandarinActive()) { box.innerHTML = ''; return; }
-  var c = {naik:0, tinggal:0, belum:0}, kelasNaik = {};
+  var c = {naik:0, tinggal:0, belum:0, selesai:0}, kelasNaik = {};
   allSiswaRR.forEach(function(s){
     var t = hanteiTipeRR(s); c[t]++;
     if (t === 'naik') { var ae = getAktifEnrollmentRR(s); if (ae && ae.kelas) kelasNaik[ae.kelas.id] = true; }
@@ -1944,7 +1946,8 @@ function renderRRSummary() {
   }
   box.innerHTML = card('#dcfce7','#16a34a',c.naik,'Naik 升班 · perlu diarahkan')
     + card('#fee2e2','#dc2626',c.tinggal,'Tinggal 留班 · perlu diarahkan')
-    + card('#f3f4f6','#6b7280',c.belum,'Belum ditentukan guru');
+    + card('#f3f4f6','#6b7280',c.belum,'Belum ditentukan guru')
+    + card('#e0f2fe','#0369a1',c.selesai,'Sudah di kelas semester baru');
 }
 
 function filterRR() {
@@ -2030,7 +2033,7 @@ async function toggleKenaikanGuru(val) {
 }
 
 function showRRTab(name) {
-  ['du','merge','tinggal'].forEach(function(n){
+  ['merge','tinggal'].forEach(function(n){
     var pane = document.getElementById('rrPane_'+n), btn = document.getElementById('rrTabBtn_'+n);
     if (pane) pane.style.display = (n === name) ? '' : 'none';
     if (btn) btn.className = 'btn ' + (n === name ? 'btn-primary' : 'btn-secondary');
@@ -2039,6 +2042,7 @@ function showRRTab(name) {
   if (name === 'tinggal') { filterRR(); loadKenaikanGuruToggle(); }
   if (name === 'du') renderDU();
 }
+function tampilkanPaneDU() { var p = document.getElementById('rrPane_du'); if (p) p.style.display = ''; }
 
 // ============================================
 // PENDAFTARAN ULANG (checklist Biaya / Buku / Raport)
