@@ -295,6 +295,53 @@ async function toggleClGuruDU(el) {
   var r = await db.from('daftar_ulang_pengaturan').update({ guru_boleh: el.checked, updated_at: new Date().toISOString() }).eq('id', 1);
   if (r.error) { alert('Gagal menyimpan: ' + r.error.message); el.checked = !el.checked; } else loadChecklist();
 }
+async function mulaiSemesterBaru() {
+  try {
+    // data segar dari database (bukan dari tampilan)
+    var kq = db.from('kelas').select('id,kode_kelas').eq('menunggu_semester', true);
+    if (typeof activeProgramId !== 'undefined' && activeProgramId) kq = kq.eq('program_id', activeProgramId);
+    var kr = await kq; if (kr.error) throw new Error(kr.error.message);
+    var baruK = kr.data || [];
+    if (!baruK.length) { alert('Tidak ada kelas semester baru yang menunggu.'); return; }
+    var pg2 = (await db.from('daftar_ulang_pengaturan').select('*').eq('id', 1).maybeSingle()).data || {};
+    var peringatan = [];
+    // murid aktif yang masih di kelas lama
+    var sAll = [];
+    for (var from = 0; ; from += 1000) {
+      var sr = await db.from('siswa').select('id,enrollment(is_active,kelas:kelas_id(program_id,menunggu_semester))').eq('status', true).order('id').range(from, from + 999);
+      if (sr.error || !sr.data) break;
+      sAll = sAll.concat(sr.data);
+      if (sr.data.length < 1000) break;
+    }
+    var belum = 0;
+    sAll.forEach(function(x){
+      var ae = (x.enrollment||[]).find(function(e){ return e.is_active && e.kelas && (!activeProgramId || e.kelas.program_id === activeProgramId); });
+      if (ae && !ae.kelas.menunggu_semester) belum++;
+    });
+    if (belum) peringatan.push('• '+belum+' murid aktif masih di kelas lama (belum diarahkan ke kelas baru)');
+    if (pg2.tahun) {
+      var tg = await db.from('tagihan').select('id', { count: 'exact', head: true }).eq('jenis','daftar_ulang').eq('tahun', pg2.tahun).eq('semester', pg2.semester).eq('status','belum').gt('total', 0);
+      if (tg.count) peringatan.push('• '+tg.count+' tagihan pendaftaran ulang belum dikonfirmasi Bendahara');
+    }
+    var pesan = 'MULAI SEMESTER BARU\n\n'+baruK.length+' kelas akan diaktifkan:\n'+baruK.map(function(k){ return k.kode_kelas; }).join(', ')
+      + (peringatan.length ? '\n\n⚠️ PERHATIAN:\n'+peringatan.join('\n') : '\n\nTidak ada peringatan.')
+      + '\n\nSetelah ini kelas keluar dari Pendaftaran Ulang. Lanjutkan?';
+    if (!confirm(pesan)) return;
+    var ketik = prompt('Ketik  MULAI  (huruf besar) untuk memastikan:');
+    if (ketik !== 'MULAI') { alert('Dibatalkan. Tidak ada yang diubah.'); return; }
+    var up = await db.from('kelas').update({ is_active: true, menunggu_semester: false }).in('id', baruK.map(function(k){ return k.id; })).select('id');
+    if (up.error) throw new Error(up.error.message);
+    // tutup akses guru untuk pendaftaran ulang & pengaturan kenaikan
+    var catatan = [];
+    var c1 = await db.from('daftar_ulang_pengaturan').update({ guru_boleh: false, updated_at: new Date().toISOString() }).eq('id', 1);
+    if (c1.error) catatan.push('Akses guru Pendaftaran Ulang belum tertutup: '+c1.error.message);
+    var c2 = await db.from('system_settings').upsert({ key: 'kenaikan_dibuka', value: 'false', updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    if (c2.error) catatan.push('Menu Pengaturan Kenaikan belum tertutup: '+c2.error.message);
+    alert('✅ Semester baru dimulai. '+(up.data||[]).length+' kelas diaktifkan.' + (catatan.length ? '\n\n⚠️ '+catatan.join('\n') : '\n\nAkses guru untuk Pendaftaran Ulang dan Pengaturan Kenaikan sudah ditutup.'));
+    loadChecklist();
+    if (typeof loadStats === 'function') loadStats();
+  } catch (e) { alert('Gagal memulai semester baru: '+e.message); }
+}
 async function loadChecklist() {
   var box = document.getElementById('checklistBox');
   if (!box) return;
@@ -380,6 +427,11 @@ async function loadChecklist() {
     h2 += row(10, tagTot > 0 && tagLunas >= duBiaya && duBiaya > 0, 'Bendahara sudah mengonfirmasi uang per kelas', tagLunas+' murid sudah dikonfirmasi · <b>'+tagLapor+'</b> murid menunggu konfirmasi Bendahara.', '');
     h2 += sec('D. PENUTUPAN');
     h2 += row(11, set[mk('tutup')]==='true', 'Kelas lama yang tidak dipakai sudah dinonaktifkan/diarsipkan', 'Tandai manual setelah semester baru berjalan.', manual(mk('tutup'), 'Sudah beres'));
+    h2 += sec('E. MULAI SEMESTER BARU');
+    h2 += '<div style="background:#fff;border:2px solid #fca5a5;border-radius:12px;padding:16px 18px;margin-top:6px">'
+      + '<div style="font-weight:800;font-size:15px;margin-bottom:4px">🚀 Mulai Semester Baru</div>'
+      + '<div style="font-size:13px;color:#4b5563;margin-bottom:12px">Mengaktifkan <b>semua kelas semester baru</b> sekaligus ('+baru.length+' kelas). Kelas langsung tampil di dashboard guru, absensi, dan iuran berjalan. Kelas itu <b>keluar</b> dari Pendaftaran Ulang, jadi lakukan ini setelah daftar ulang dan konfirmasi Bendahara selesai. Akses guru untuk Pendaftaran Ulang dan menu Pengaturan Kenaikan ikut ditutup otomatis.</div>'
+      + '<button class="btn btn-primary"'+(baru.length ? '' : ' disabled style="opacity:.5"')+' onclick="mulaiSemesterBaru()">🚀 Mulai Semester Baru</button></div>';
     box.innerHTML = h2;
   } catch (e) { console.error('loadChecklist:', e); box.innerHTML = '<div style="padding:24px;color:#dc2626">Error: ' + e.message + '</div>'; }
 }
