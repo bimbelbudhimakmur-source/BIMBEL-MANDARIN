@@ -916,11 +916,16 @@ function labelJilidDU(k) {
 }
 
 // Pendaftaran ulang dikerjakan per KELAS BARU (murid sudah ditempatkan sebelum daftar ulang)
+const NEW_BADGE = '<span title="Murid baru semester ini" style="display:inline-block;vertical-align:top;position:relative;top:-3px;margin-right:5px;padding:0 4px;font-size:9px;font-weight:800;line-height:14px;letter-spacing:.5px;color:#fff;background:#dc2626;border-radius:3px">NEW</span>';
+function isMuridBaru(s, k) {
+  if (!s || !s.periode_daftar_tahun || !k.periode_mulai_tahun) return false;
+  return s.periode_daftar_tahun * 2 + (s.periode_daftar_semester || 1) >= k.periode_mulai_tahun * 2 + (k.periode_mulai_semester || 1);
+}
 async function muatKelasDUGuru() {
   kelasDUGuru = [];
   if (!guruData) return;
   const q = await db.from('kelas')
-    .select('id,kode_kelas,jilid,nama_level,enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status))')
+    .select('id,kode_kelas,jilid,nama_level,periode_mulai_tahun,periode_mulai_semester,enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status,periode_daftar_tahun,periode_daftar_semester))')
     .eq('guru_id', guruData.id).eq('menunggu_semester', true).order('jilid').order('kode_kelas');
   kelasDUGuru = q.data || [];
   // peringatan: murid kelas lama milik guru yang belum diarahkan ke kelas baru
@@ -982,7 +987,7 @@ async function renderDUGuru() {
     (k.enrollment || []).filter(e => e.is_active && e.siswa?.status).forEach(e => {
       const s = e.siswa;
       if (q && !s.nama_lengkap.toLowerCase().includes(q) && !(s.nama_mandarin || '').toLowerCase().includes(q)) return;
-      duList.push({ ...s, kode_kelas: k.kode_kelas });
+      duList.push({ ...s, kode_kelas: k.kode_kelas, _new: isMuridBaru(s, k) });
     });
   });
   duList.sort((a, b) => a.kode_kelas === b.kode_kelas ? a.nama_lengkap.localeCompare(b.nama_lengkap) : (a.kode_kelas < b.kode_kelas ? -1 : 1));
@@ -999,7 +1004,7 @@ async function renderDUGuru() {
   const cb = (sid, f) => `<td style="text-align:center"><input type="checkbox" style="width:20px;height:20px;cursor:pointer" ${duMap[sid]?.[f] ? 'checked' : ''} onchange="toggleDUGuru('${sid}','${f}',this)"></td>`;
   tbody.innerHTML = duList.map(s => `<tr>
     <td style="font-family:monospace">${s.nomor_induk}</td>
-    <td><strong>${s.nama_lengkap}</strong></td>
+    <td>${s._new ? NEW_BADGE : ''}<strong>${s.nama_lengkap}</strong></td>
     <td style="color:var(--text-2)">${s.nama_mandarin || '—'}</td>
     <td style="font-family:monospace">${s.kode_kelas}</td>
     <td>${s.telepon_ortu || s.telepon || '—'}</td>
@@ -1155,7 +1160,7 @@ async function loadKelasBaru(silent) {
   const box = document.getElementById('kbBox');
   try {
     const kq = await db.from('kelas')
-      .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,periode_mulai_tahun,periode_mulai_semester,enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status))')
+      .select('id,kode_kelas,jilid,nama_level,hari_belajar,sesi,periode_mulai_tahun,periode_mulai_semester,enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status,periode_daftar_tahun,periode_daftar_semester))')
       .eq('guru_id', guruData.id).eq('menunggu_semester', true).order('kode_kelas');
     if (kq.error) throw new Error(kq.error.message);
     const kelasList = kq.data || [];
@@ -1194,7 +1199,7 @@ async function loadKelasBaru(silent) {
       let no = 0;
       pindahan.forEach(s => {
         no++;
-        html += `<tr><td>${no}</td><td><strong>${kbEsc(s.nama_lengkap)}</strong></td><td>${kbEsc(s.nama_mandarin || '—')}</td><td>${kbEsc(s.telepon || '—')}</td><td>${kbEsc(s.telepon_ortu || '—')}</td>
+        html += `<tr><td>${no}</td><td>${isMuridBaru(s, k) ? NEW_BADGE : ''}<strong>${kbEsc(s.nama_lengkap)}</strong></td><td>${kbEsc(s.nama_mandarin || '—')}</td><td>${kbEsc(s.telepon || '—')}</td><td>${kbEsc(s.telepon_ortu || '—')}</td>
           <td style="font-size:12px;color:var(--text-2)">No. Induk ${kbEsc(s.nomor_induk || '—')}</td><td><span class="badge badge-green">Murid lama (kenaikan/tinggal)</span></td></tr>`;
       });
       baru.forEach(d => {
@@ -1202,7 +1207,7 @@ async function loadKelasBaru(silent) {
         const ttl = [d.tempat_lahir, d.tanggal_lahir ? new Date(d.tanggal_lahir).toLocaleDateString('id-ID') : ''].filter(x => x && x !== '.').join(', ');
         const metode = d.metode_bayar === 'cash' ? '💵 Cash' : d.metode_bayar === 'transfer' ? '🏦 Transfer' : '';
         const info = [ttl && ('TTL: ' + ttl), d.alamat && d.alamat !== '.' ? ('Alamat: ' + d.alamat) : '', 'Daftar ' + new Date(d.created_at).toLocaleDateString('id-ID'), metode].filter(Boolean).map(kbEsc).join('<br>');
-        html += `<tr><td>${no}</td><td><strong>${kbEsc(d.nama_lengkap)}</strong></td><td>${kbEsc(d.nama_mandarin || '—')}</td><td>${kbEsc(d.telepon || '—')}</td><td>${kbEsc(d.telepon_ortu || '—')}</td>
+        html += `<tr><td>${no}</td><td>${NEW_BADGE}<strong>${kbEsc(d.nama_lengkap)}</strong></td><td>${kbEsc(d.nama_mandarin || '—')}</td><td>${kbEsc(d.telepon || '—')}</td><td>${kbEsc(d.telepon_ortu || '—')}</td>
           <td style="font-size:12px;color:var(--text-2)">${info}</td>
           <td>${d.pembayaran_ok ? '<span class="badge badge-green">✅ Pembayaran disetujui</span>' : '<span class="badge badge-yellow">⏳ Menunggu pembayaran</span>'}<div style="font-size:11px;color:#b45309;margin-top:2px">Belum resmi terdata</div></td></tr>`;
       });
