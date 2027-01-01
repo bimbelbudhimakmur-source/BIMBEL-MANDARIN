@@ -55,6 +55,7 @@
     <div class="sidebar-item active" data-tab="dashboard"><span class="sidebar-icon">📊</span><span>Dashboard</span></div>
     <div class="sidebar-item" data-tab="checklist"><span class="sidebar-icon">🗓️</span><span>Checklist Semester Baru</span></div>
     <div class="sidebar-item" data-tab="kelasbaru"><span class="sidebar-icon">🕒</span><span>Kelas Semester Baru</span><span id="badgeKelasBaru" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
+    <div class="sidebar-item" data-tab="penempatan"><span class="sidebar-icon">🧭</span><span>PENEMPATAN KELAS</span></div>
     <div class="sidebar-item" data-tab="register"><span class="sidebar-icon">📋</span><span>PENDAFTARAN</span><span id="badgeInbox" class="badge badge-yellow" style="margin-left:auto;display:none"></span></div>
     <div class="sidebar-section">Data</div>
     <div class="sidebar-item" data-tab="kelas"><span class="sidebar-icon">📚</span><span>Data Kelas</span></div>
@@ -111,7 +112,7 @@
 
     <div id="tab-checklist" class="tab-content">
       <div class="page-title">Checklist Semester Baru</div>
-      <div class="page-sub">Urutan langkah menyambut semester baru. Status terisi otomatis dari data; beberapa langkah ditandai manual. Ikuti urut dari atas ke bawah.</div>
+      <div class="page-sub">Urutan langkah menyambut semester baru: <b>persiapan → penempatan kelas → pendaftaran ulang → penutupan</b>. Status terisi otomatis dari data; beberapa langkah ditandai manual. Ikuti urut dari atas ke bawah.</div>
       <div id="checklistBox"></div>
     </div>
 
@@ -143,13 +144,7 @@
     <!-- ===== PENDAFTARAN ULANG ===== -->
     <div id="tab-reregister" class="tab-content">
       <div class="page-title">Pendaftaran Ulang</div>
-      <div class="page-sub">Checklist daftar ulang murid, gabung kelas, dan pengarahan murid tinggal kelas</div>
-      <div style="display:flex;gap:6px;margin:12px 0 16px;border-bottom:2px solid #f3d6e0;flex-wrap:wrap">
-        <button class="btn btn-primary" id="rrTabBtn_du" onclick="showRRTab('du')" style="border-radius:8px 8px 0 0">📝 Pendaftaran Ulang</button>
-        <button class="btn btn-secondary" id="rrTabBtn_merge" onclick="showRRTab('merge')" style="border-radius:8px 8px 0 0">🔀 Merge Kelas</button>
-        <button class="btn btn-secondary" id="rrTabBtn_tinggal" onclick="showRRTab('tinggal')" style="border-radius:8px 8px 0 0">🧭 Pengarahan Murid Tinggal Kelas</button>
-      </div>
-
+      <div class="page-sub">Operasional pembayaran: uang daftar ulang, buku, dan raport yang ditandatangani ortu. Per <b>kelas semester baru</b>. Penempatan murid (naik / tinggal) sudah selesai lebih dulu di menu <b>PENEMPATAN KELAS</b>.</div>
       <!-- TAB 1: PENDAFTARAN ULANG (checklist) -->
       <div id="rrPane_du">
         <div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
@@ -159,6 +154,7 @@
           <span style="display:flex;align-items:center;gap:8px"><label class="toggle"><input type="checkbox" id="duGuruBoleh"><span class="toggle-slider"></span></label> <span style="font-size:13px">Izinkan guru mengakses tab Pendaftaran Ulang</span></span>
           <button class="btn btn-primary btn-sm" onclick="simpanPengaturanDU()">💾 Simpan Pengaturan</button>
         </div>
+        <div id="duWarn"></div>
         <div class="toolbar">
           <input class="search-input" id="duSearch" placeholder="🔍 Cari nama murid..." oninput="renderDU()">
           <select class="filter-select" id="duJilid" onchange="onDuJilidChange()"><option value="">-- Pilih Jilid --</option></select>
@@ -173,6 +169,16 @@
         </div>
       </div>
 
+    </div>
+
+    <!-- ===== PENEMPATAN KELAS (merge & pengarahan) ===== -->
+    <div id="tab-penempatan" class="tab-content">
+      <div class="page-title">Penempatan Kelas</div>
+      <div class="page-sub">Dikerjakan <b>sebelum</b> pendaftaran ulang: arahkan murid naik / tinggal ke kelas semester baru dan gabungkan kelas yang muridnya sedikit</div>
+      <div style="display:flex;gap:6px;margin:12px 0 16px;border-bottom:2px solid #f3d6e0;flex-wrap:wrap">
+        <button class="btn btn-primary" id="rrTabBtn_tinggal" onclick="showRRTab('tinggal')" style="border-radius:8px 8px 0 0">🧭 Pengarahan Murid ke Kelas Baru</button>
+        <button class="btn btn-secondary" id="rrTabBtn_merge" onclick="showRRTab('merge')" style="border-radius:8px 8px 0 0">🔀 Merge Kelas</button>
+      </div>
       <!-- TAB 2: MERGE KELAS -->
       <div id="rrPane_merge" style="display:none"><div id="rrMergeBox"></div></div>
 

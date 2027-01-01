@@ -635,6 +635,7 @@
       <div class="page-sub" id="duPeriodeInfo">Centang Biaya, Buku, dan Raport saat murid sudah melunasi biaya, menerima buku, dan mengembalikan raport</div>
       <div id="duLocked" style="display:none;text-align:center;padding:30px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412">🔒 Fitur ini belum dibuka oleh Admin.</div>
       <div id="duContent">
+        <div id="duWarn" style="margin-bottom:12px"></div>
         <div id="duBiaya" style="margin-bottom:16px"></div>
         <div class="toolbar">
           <input class="search-input" id="duSearch" placeholder="🔍 Cari nama murid..." oninput="renderDUGuru()">
@@ -883,6 +884,7 @@ async function loadSysSettings() {
 // ============================================
 let duPengaturan = { guru_boleh: false, tahun: null, semester: null };
 let duMap = {}, duSeq = 0, duUserId = null, duList = [];
+let kelasDUGuru = [];   // kelas SEMESTER BARU milik guru (tempat murid dikumpulkan biayanya)
 
 async function ambilPengaturanDU() {
   try {
@@ -913,18 +915,38 @@ function labelJilidDU(k) {
   return (k.jilid !== null && k.jilid !== undefined) ? ('Jilid ' + ((k.jilid === 0 || k.jilid === '0') ? 'TK' : k.jilid)) : (k.nama_level || 'Tanpa level');
 }
 
+// Pendaftaran ulang dikerjakan per KELAS BARU (murid sudah ditempatkan sebelum daftar ulang)
+async function muatKelasDUGuru() {
+  kelasDUGuru = [];
+  if (!guruData) return;
+  const q = await db.from('kelas')
+    .select('id,kode_kelas,jilid,nama_level,enrollment(is_active,siswa:siswa_id(id,nomor_induk,nama_lengkap,nama_mandarin,telepon,telepon_ortu,status))')
+    .eq('guru_id', guruData.id).eq('menunggu_semester', true).order('jilid').order('kode_kelas');
+  kelasDUGuru = q.data || [];
+  // peringatan: murid kelas lama milik guru yang belum diarahkan ke kelas baru
+  const warn = document.getElementById('duWarn');
+  if (warn) {
+    const belum = [];
+    kelasSaya.forEach(k => (k.enrollment || []).filter(e => e.is_active && e.siswa?.status).forEach(e => belum.push(e.siswa.nama_lengkap + ' (' + k.kode_kelas + ')')));
+    warn.innerHTML = belum.length
+      ? `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 14px;font-size:13px;color:#9a3412">⚠️ <b>${belum.length} murid di kelas lama Anda belum diarahkan ke kelas baru</b>, jadi belum bisa diproses di sini. Arahkan dulu lewat menu <b>PENGATURAN KENAIKAN</b>.<details style="margin-top:4px"><summary style="cursor:pointer">Lihat daftar</summary><div style="margin-top:4px">${belum.map(n => kbEsc(n)).join('<br>')}</div></details></div>`
+      : '';
+  }
+}
+
 async function initDaftarUlangGuru() {
   const p = await ambilPengaturanDU();
+  await muatKelasDUGuru();
   const menu = document.getElementById('menuDaftarUlang');
   if (menu) menu.style.display = p.guru_boleh ? '' : 'none';
   document.getElementById('duLocked').style.display = p.guru_boleh ? 'none' : '';
   document.getElementById('duContent').style.display = p.guru_boleh ? '' : 'none';
   if (!p.guru_boleh) return;
   document.getElementById('duPeriodeInfo').textContent =
-    'Periode ' + p.tahun + ' Semester ' + p.semester + ' — centang Biaya, Buku, dan Raport saat murid sudah melunasi biaya, menerima buku, dan mengembalikan raport';
+    'Periode ' + p.tahun + ' Semester ' + p.semester + ' — per KELAS BARU Anda. Centang Biaya, Buku, dan Raport saat murid sudah melunasi biaya, menerima buku, dan mengembalikan raport (ditandatangani ortu). Uang yang terkumpul lalu dikonfirmasi Bendahara per kelas.';
 
   const grup = {};
-  kelasSaya.forEach(k => { const key = kunciJilidDU(k); if (!grup[key]) grup[key] = k; });
+  kelasDUGuru.forEach(k => { const key = kunciJilidDU(k); if (!grup[key]) grup[key] = k; });
   const keys = Object.keys(grup).sort((a, b) => (grup[a].jilid ?? 0) - (grup[b].jilid ?? 0));
   const cur = document.getElementById('duJilid').value;
   document.getElementById('duJilid').innerHTML = '<option value="">-- Pilih Jilid --</option>' +
@@ -938,7 +960,7 @@ function onDuJilidGuru(keep) {
   const sel = document.getElementById('duKelas');
   const cur = keep === true ? sel.value : '';
   if (!key) { sel.innerHTML = '<option value="">-- Pilih Kelas --</option>'; renderDUGuru(); return; }
-  const list = kelasSaya.filter(k => kunciJilidDU(k) === key);
+  const list = kelasDUGuru.filter(k => kunciJilidDU(k) === key);
   sel.innerHTML = '<option value="">-- Pilih Kelas --</option><option value="__all__"' + (cur === '__all__' ? ' selected' : '') + '>Semua kelas di jilid ini</option>' +
     list.map(k => `<option value="${k.id}"${k.id === cur ? ' selected' : ''}>${k.kode_kelas}</option>`).join('');
   renderDUGuru();
@@ -955,7 +977,7 @@ async function renderDUGuru() {
     return;
   }
   duList = [];
-  kelasSaya.forEach(k => {
+  kelasDUGuru.forEach(k => {
     if (kunciJilidDU(k) !== key || (kelasVal !== '__all__' && k.id !== kelasVal)) return;
     (k.enrollment || []).filter(e => e.is_active && e.siswa?.status).forEach(e => {
       const s = e.siswa;
@@ -1032,7 +1054,7 @@ async function renderDUBiaya() {
   // kumpulkan murid aktif per kelompok jilid
   const grup = {};
   const semuaId = [];
-  kelasSaya.forEach(k => {
+  kelasDUGuru.forEach(k => {
     const key = kunciJilidDU(k);
     const g = grup[key] || (grup[key] = { k, murid: [] });
     (k.enrollment || []).filter(e => e.is_active && e.siswa?.status).forEach(e => { g.murid.push(e.siswa.id); semuaId.push(e.siswa.id); });
